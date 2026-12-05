@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cluster-refine"
+version = "0.1.0"
+description = "Browse a clustering of cytometry cells and refine it interactively"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["numpy", "PySide6-Essentials", "pyqtgraph"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+cluster-refine = "cluster_refine.__main__:run"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
