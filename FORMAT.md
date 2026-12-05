@@ -53,12 +53,12 @@ same coding as the inputs), then the JSON file:
   "source": "FlowSOM",
   "labels": {"1": "T cells"},
   "history": ["merged 3+7"],
-  "settings": {"markers": ["CD3", "CD4"]}
+  "settings": {"markers": ["CD3", "CD4"], "spread": "q25-q75", "spread_floor": 0.5}
 }
 ```
 
 - `source`: the clustering the codes started from.
 - `history`: the edits, in order, as text for a report.
-- `settings`: the choices of the session (markers in use, ...); informative.
+- `settings`: the choices of the session (markers in use, spread definition and its floor, ...); informative.
 
 `cluster_refine.read_result()` reads it back, with the codes as an array.

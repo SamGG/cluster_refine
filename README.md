@@ -32,18 +32,33 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
 ## Window
 
 - 3 x 4 views: minimum spanning tree, median heatmap, 2D plot, 2D plot (embedding) / parallel coordinates,
-  differential medians, 2D plot (density), 2D plot / cluster sizes, confusion matrix, PCA, 2D plot.
+  comparison of the selected clusters, 2D plot (density), 2D plot / cluster sizes, confusion matrix, PCA,
+  2D plot.
 - Every view is a dock: drag its title to move it, use its button to detach it. View > Reset layout.
-- The control panel (clustering, selection, markers in use, Apply / Cancel) docks on the left or the right
-  (its Panel menu, or the View menu).
+- The control panel (clustering, spread, selection, markers in use, Apply / Cancel) docks on the left or the
+  right (its Panel menu, or the View menu).
 - Click a cluster in any view to select it, Ctrl+click to add or remove one. In a 2D plot: drag to move,
   wheel to zoom, double-click for the whole view.
 
+## Statistics
+
+- Median and spread of every cluster on every marker come from histograms of the markers cut into 1024 levels.
+- Spread: q25-q75 (default) or q10-q90, raised to a floor (0.5 by default, on the transformed scale).
+- IQR_marker: the median of the floored spreads of the clusters, per marker, computed when a clustering is
+  chosen (never from the selection). A marker whose clusters mostly have a spread below the floor is marked *.
+- Comparison of the selected clusters, four displays: (median - reference) / IQR_marker (default),
+  median - reference, spread / IQR_marker, and the medians with the reference on top. The reference is the
+  mean of the medians of the selected clusters, or all the cells when one cluster is selected. Markers can be
+  sorted by their largest difference.
+- PCA of the cells of the selected clusters (all clusters when none is selected): fitted on a balanced sample
+  (at most 5,000 cells per cluster, 100,000 in all), each marker divided by its IQR_marker; it follows the
+  selection or is stopped (its axes stay), and uses the markers of the other views or its own.
+
 ## Status
 
-0.1.0 (milestone M1a): the views above that are not marked "not available yet", cluster selection, result.
-Next: comparison heatmaps and PCA (M2), cell gates (M3), editing with undo (M4), tree and parallel
-coordinates (M5).
+0.1.0 (milestone M1a): median heatmap, sizes, 2D plots, cluster selection, result.
+In progress (M2): spread, comparison of the selected clusters, PCA.
+Next: cell gates (M3), editing with undo (M4), tree and parallel coordinates (M5).
 
 ## Development
 

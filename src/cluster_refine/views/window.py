@@ -10,8 +10,10 @@ from PySide6.QtWidgets import QDockWidget, QMainWindow
 from ..io import write_result
 from ..model.session import Session
 from .common import Hub, coming, palette
+from .compare import CompareHeatmap
 from .control import LEFT, RIGHT, ControlPanel
 from .heatmap import MedianHeatmap
+from .pca import PcaView
 from .plot2d import Plot2D
 from .sizes import Sizes
 
@@ -50,14 +52,16 @@ class RefineWindow(QMainWindow):
         self.plots: list[Plot2D] = []
         self.heatmap = MedianHeatmap(session, self.hub)
         self.sizes = Sizes(session, self.hub, self.lut)
+        self.compare = CompareHeatmap(session, self.hub)
+        self.pca = PcaView(session, self.hub, self.lut)
         views = [
             [("Minimum spanning tree", coming("Minimum spanning tree")), ("Median heatmap", self.heatmap),
              ("2D plot 1", plot(marker(0), marker(1))), ("2D plot 2", plot(*dr))],
             [("Parallel coordinates", coming("Parallel coordinates and violins")),
-             ("Differential medians", coming("Differential medians of the selected clusters")),
+             ("Comparison of the selected clusters", self.compare),
              ("2D plot 3", plot(*dr, "density")), ("2D plot 4", plot(marker(2), marker(3)))],
             [("Cluster sizes", self.sizes), ("Confusion matrix", coming("Confusion matrix")),
-             ("PCA", coming("PCA of the selected clusters")), ("2D plot 5", plot(marker(4), marker(5)))]]
+             ("PCA", self.pca), ("2D plot 5", plot(marker(4), marker(5)))]]
         self.grid = [[self._dock(title, widget) for title, widget in row] for row in views]
         self.addDockWidget(RIGHT, self.grid[0][0])
         for c in range(1, 4):

@@ -1,53 +1,43 @@
-"""2D view of all the cells: two axes (embedding axes or markers), coloured by cluster or by density."""
+"""2D views of cells drawn as an image: two axes (embedding axes or markers), coloured by cluster or by
+density. CellPlot draws any set of cells; Plot2D shows all the cells on axes chosen by the user."""
 from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from ..model.raster import raster
 from ..model.session import CLUSTERING, SELECTION, Session
-from .common import BACKGROUND, DIM, Hub, ctrl, plot_widget
+from .common import BACKGROUND, DIM, Hub, ctrl, plot_widget, small_combo
 
 COLOURS = ("cluster", "density")
 
 
-class Plot2D(QWidget):
-    def __init__(self, session: Session, hub: Hub, lut: np.ndarray, x: str, y: str, colour: str = "cluster"):
+class CellPlot(QWidget):
+    """Subclasses fill self.bar (a row of controls above the plot) and call set_points(cells, px, py):
+    the cells (indices, in the drawing order) and their coordinates."""
+    TIP = ("Click: select the cluster of a cell (Ctrl: add or remove). Drag: move. Wheel: zoom. "
+           "Double-click: whole view.")
+
+    def __init__(self, session: Session, hub: Hub, lut: np.ndarray):
         super().__init__()
         self.s, self.lut = session, lut
-        self.sources = {}                     # axis name -> (array, row)
-        for e in session.inputs.embeddings:
-            for a, axis in enumerate(e.axes):
-                self.sources[axis] = (e.xy, a)
-        for j, name in enumerate(session.inputs.names):
-            self.sources.setdefault(name, (session.inputs.x, j))
-        names = list(self.sources)
-
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(2)
-        bar = QHBoxLayout()
-        self.cx, self.cy, self.cc = QComboBox(), QComboBox(), QComboBox()
-        for cb, items, value in ((self.cx, names, x), (self.cy, names, y), (self.cc, COLOURS, colour)):
-            cb.addItems(items)
-            cb.setCurrentText(value if value in items else items[0])
-            bar.addWidget(cb)
-        self.cx.setToolTip("Horizontal axis")
-        self.cy.setToolTip("Vertical axis")
-        self.cc.setToolTip("Colour of the cells")
-        bar.addStretch()
-        lay.addLayout(bar)
+        self.bar = QHBoxLayout()
+        lay.addLayout(self.bar)
         self.pw = plot_widget()
-        self.pw.setToolTip("Click: select the cluster of a cell (Ctrl: add or remove). Drag: move. "
-                           "Wheel: zoom. Double-click: whole view.")
+        self.pw.setToolTip(self.TIP)
         self.vb = self.pw.getViewBox()
         self.vb.disableAutoRange()
         self.img = pg.ImageItem(axisOrder="row-major")
         self.vb.addItem(self.img)
         lay.addWidget(self.pw)
 
+        self.cells = np.empty(0, np.int32)
+        self.px = self.py = np.empty(0, np.float32)
         self.key = None                        # view for which owner was computed
         self.owner = self.pix = None
         self.size = (0, 0)
@@ -57,26 +47,17 @@ class Plot2D(QWidget):
         self.range_timer.timeout.connect(self.redraw)
         self.vb.sigRangeChanged.connect(lambda *a: self.range_timer.start())
         self.pw.scene().sigMouseClicked.connect(self.clicked)
-        hub.changed.connect(self.on_change)
-        self.cx.currentIndexChanged.connect(self.set_axes)
-        self.cy.currentIndexChanged.connect(self.set_axes)
-        self.cc.currentIndexChanged.connect(self.redraw_timer.start)
-        self.set_axes()
 
-    def on_change(self, what: str) -> None:
-        if what in (CLUSTERING, SELECTION):
-            self.redraw_timer.start()
+    def colour(self) -> str:
+        return "cluster"
 
-    def set_axes(self, *args) -> None:
-        ax, ay = self.cx.currentText(), self.cy.currentText()
-        (a, i), (b, j) = self.sources[ax], self.sources[ay]
-        self.xs, self.ys = a[i], b[j]
-        order = self.s.order
-        self.px, self.py = self.xs[order], self.ys[order]
+    def set_points(self, cells: np.ndarray, px: np.ndarray, py: np.ndarray, whole: bool = True) -> None:
+        self.cells, self.px, self.py = cells, px, py
         self.key = None
-        self.pw.setLabel("bottom", ax)
-        self.pw.setLabel("left", ay)
-        self.whole_view()
+        if whole:
+            self.whole_view()
+        else:
+            self.redraw_timer.start()
 
     def whole_view(self) -> None:
         def span(v):
@@ -100,7 +81,7 @@ class Plot2D(QWidget):
         drawn = owner >= 0
         rgba = np.empty((w * h, 4), np.uint8)
         rgba[:] = BACKGROUND
-        if self.cc.currentText() == "density":
+        if self.colour() == "density":
             v = np.log1p(np.bincount(self.pix, minlength=w * h).astype(np.float32))
             v /= max(float(v.max()), 1.0)
             lut = pg.colormap.get("inferno").getLookupTable(nPts=256, alpha=True)
@@ -112,7 +93,7 @@ class Plot2D(QWidget):
                 lut[:] = DIM
                 sel = [c for c in self.s.clusters if 0 <= c < len(lut)]
                 lut[sel] = self.lut[sel]
-            rgba[drawn] = lut[self.s.ocodes[owner[drawn]]]
+            rgba[drawn] = lut[self.s.codes[self.cells[owner[drawn]]]]
         self.img.setImage(rgba.reshape(h, w, 4), autoLevels=False)
         self.img.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
 
@@ -123,7 +104,7 @@ class Plot2D(QWidget):
         x0, x1, y0, y1, w, h = self.key
         ix, iy = int((x - x0) / (x1 - x0) * w), int((y - y0) / (y1 - y0) * h)
         if 0 <= ix < w and 0 <= iy < h and self.owner[iy * w + ix] >= 0:
-            return int(self.s.ocodes[self.owner[iy * w + ix]])
+            return int(self.s.codes[self.cells[self.owner[iy * w + ix]]])
         return None
 
     def clicked(self, ev) -> None:
@@ -139,3 +120,44 @@ class Plot2D(QWidget):
             self.s.select_clusters([c], add=ctrl(ev))
         elif not ctrl(ev):
             self.s.clear_selection()
+
+
+class Plot2D(CellPlot):
+    def __init__(self, session: Session, hub: Hub, lut: np.ndarray, x: str, y: str, colour: str = "cluster"):
+        super().__init__(session, hub, lut)
+        self.sources = {}                     # axis name -> (array, row)
+        for e in session.inputs.embeddings:
+            for a, axis in enumerate(e.axes):
+                self.sources[axis] = (e.xy, a)
+        for j, name in enumerate(session.inputs.names):
+            self.sources.setdefault(name, (session.inputs.x, j))
+        names = list(self.sources)
+
+        self.cx, self.cy, self.cc = small_combo(names), small_combo(names), small_combo(COLOURS)
+        for cb, items, value in ((self.cx, names, x), (self.cy, names, y), (self.cc, COLOURS, colour)):
+            cb.setCurrentText(value if value in items else items[0])
+            self.bar.addWidget(cb, 1)
+        self.cx.setToolTip("Horizontal axis")
+        self.cy.setToolTip("Vertical axis")
+        self.cc.setToolTip("Colour of the cells")
+        hub.changed.connect(self.on_change)
+        self.cx.currentIndexChanged.connect(self.set_axes)
+        self.cy.currentIndexChanged.connect(self.set_axes)
+        self.cc.currentIndexChanged.connect(lambda *a: self.redraw_timer.start())   # not start(index)
+        self.set_axes()
+
+    def colour(self) -> str:
+        return self.cc.currentText()
+
+    def on_change(self, what: str) -> None:
+        if what in (CLUSTERING, SELECTION):
+            self.redraw_timer.start()
+
+    def set_axes(self, *args) -> None:
+        ax, ay = self.cx.currentText(), self.cy.currentText()
+        (a, i), (b, j) = self.sources[ax], self.sources[ay]
+        self.xs, self.ys = a[i], b[j]
+        order = self.s.order
+        self.pw.setLabel("bottom", ax)
+        self.pw.setLabel("left", ay)
+        self.set_points(order, self.xs[order], self.ys[order])

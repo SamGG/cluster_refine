@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QComboBox, QGroupBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu,
-                               QPushButton, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGroupBox, QHBoxLayout, QLabel, QListWidget,
+                               QListWidgetItem, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget)
 
+from ..model.compare import SPREADS
 from ..model.session import CLUSTERING, MARKERS, SELECTION, Session
 from .common import Hub
 
@@ -43,6 +44,29 @@ class ControlPanel(QWidget):
         bl.addWidget(self.clustering)
         lay.addWidget(box)
 
+        box = QGroupBox("Spread")
+        box.setToolTip("Spread of a cluster on a marker, used by the comparison and the PCA. It is raised to the "
+                       "floor at least; IQR_marker is the median of the spreads of the clusters")
+        bl = QHBoxLayout(box)
+        self.spread = QComboBox()
+        self.spread.addItems(list(SPREADS))
+        self.spread.setCurrentText(session.spread_name)
+        self.spread.setToolTip("Quantiles whose distance is the spread")
+        bl.addWidget(self.spread)
+        bl.addWidget(QLabel("floor"))
+        self.floor = QDoubleSpinBox()
+        self.floor.setRange(0, 10)
+        self.floor.setSingleStep(0.1)
+        self.floor.setDecimals(2)
+        self.floor.setValue(session.floor)
+        self.floor.setToolTip("Smallest spread, on the transformed scale")
+        bl.addWidget(self.floor)
+        self.spread_timer = QTimer(self, singleShot=True, interval=300)
+        self.spread_timer.timeout.connect(self._spread_chosen)
+        self.spread.currentTextChanged.connect(lambda *a: self.spread_timer.start())
+        self.floor.valueChanged.connect(lambda *a: self.spread_timer.start())
+        lay.addWidget(box)
+
         box = QGroupBox("Selection")
         bl = QVBoxLayout(box)
         self.selection = QLabel()
@@ -54,7 +78,7 @@ class ControlPanel(QWidget):
         lay.addWidget(box)
 
         box = QGroupBox("Markers")
-        box.setToolTip("Markers shown by the heatmaps (and later the other cluster views)")
+        box.setToolTip("Markers of the heatmaps, the comparison and the PCA (unless it has its own)")
         bl = QVBoxLayout(box)
         self.markers = QListWidget()
         for name in session.inputs.names:
@@ -97,6 +121,9 @@ class ControlPanel(QWidget):
               if self.markers.item(i).checkState() == Qt.CheckState.Checked]
         if on != self.s.markers_on:
             self.s.set_markers(on)
+
+    def _spread_chosen(self) -> None:
+        self.s.set_spread(self.spread.currentText(), round(self.floor.value(), 2))
 
     def _clustering_chosen(self, name: str) -> None:
         if name and name != self.s.clustering.name:

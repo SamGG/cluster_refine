@@ -34,11 +34,21 @@ def test_grid_of_views_and_controls(window):
     titles = [[d.windowTitle() for d in row] for row in window.grid]
     assert titles == [
         ["Minimum spanning tree", "Median heatmap", "2D plot 1", "2D plot 2"],
-        ["Parallel coordinates", "Differential medians", "2D plot 3", "2D plot 4"],
+        ["Parallel coordinates", "Comparison of the selected clusters", "2D plot 3", "2D plot 4"],
         ["Cluster sizes", "Confusion matrix", "PCA", "2D plot 5"]]
     assert len(window.findChildren(QDockWidget)) == 13
     assert window.dockWidgetArea(window.control_dock) == Qt.DockWidgetArea.LeftDockWidgetArea
     assert window.plots[1].cx.currentText() == "umap 1" and window.plots[2].cc.currentText() == "density"
+
+
+def test_columns_of_views_are_even(window, qapp):
+    # offscreen glyphs are about 10 px wide, wider than real fonts: give each column 335 px
+    window.resize(1600, 900)
+    settle(qapp)
+    window.even_grid()
+    settle(qapp)
+    widths = [d.width() for d in window.grid[0]]
+    assert max(widths) < 1.15 * min(widths), widths     # no view forces its column wider
 
 
 def test_controls_dock_on_either_side(window, qapp):
@@ -89,6 +99,71 @@ def test_markers_and_clustering_from_the_controls(window, qapp):
     settle(qapp)
     assert window.s.clustering.name == "computed"
     assert window.heatmap.img.image.shape[0] == len(window.s.present)
+
+
+def test_comparison_of_the_selected_clusters(window, qapp):
+    view, s = window.compare, window.s
+    assert view.c is None and view.empty.isVisible()
+    s.select_clusters([2, 5, 7])
+    settle(qapp)
+    c = view.c
+    assert c.clusters.tolist() == [2, 5, 7] and view.mode() == "scaled"
+    assert view.img.image.shape == (3, len(s.markers_on))
+    np.testing.assert_allclose(view.values, c.scaled)
+    assert "mean of the clusters" in view.legend.text()
+    view.sort.setChecked(True)
+    settle(qapp)
+    first = np.nanmax(np.abs(c.scaled), axis=0).argmax()
+    assert view.cols[0] == c.markers[first]
+    view.display.setCurrentIndex(view.display.findData("median"))
+    settle(qapp)
+    assert view.rows[0] == "reference" and view.img.image.shape[0] == 4
+    assert "median" in view.describe(1, 0) and view.describe(0, 0).startswith("reference")
+    view.display.setCurrentIndex(view.display.findData("ratio"))
+    settle(qapp)
+    assert "white 1" in view.legend.text()
+    s.select_clusters([4])
+    settle(qapp)
+    assert view.rows == [view.rows[0]] and "all cells" in view.legend.text()
+
+
+def test_pca_follows_the_selection_or_stops(window, qapp):
+    pca, s = window.pca, window.s
+    settle(qapp)
+    assert len(pca.cells) == int((s.codes > 0).sum()) and pca.fitted is not None   # all clusters
+    assert pca.follow.text() == "Following" and "all clusters" in pca.state.text()
+    s.select_clusters([1, 3])
+    settle(qapp)
+    assert set(np.unique(s.codes[pca.cells]).tolist()) == {1, 3} and "selected" in pca.state.text()
+    axes = pca.fitted.axes.copy()
+    pca.follow.setChecked(False)
+    s.select_clusters([2, 6])
+    settle(qapp)
+    assert pca.follow.text() == "Stopped" and set(np.unique(s.codes[pca.cells]).tolist()) == {2, 6}
+    np.testing.assert_array_equal(pca.fitted.axes, axes)         # stopped: same axes, new cells
+    pca.follow.setChecked(True)
+    settle(qapp)
+    assert not np.array_equal(pca.fitted.axes, axes)
+    pca.set_markers([0, 1])
+    settle(qapp)
+    assert pca.fitted.markers.tolist() == [0, 1] and "2 own markers" in pca.state.text()
+    window.control.check_all(Qt.CheckState.Unchecked)
+    window.control._markers_chosen()
+    settle(qapp)
+    assert pca.fitted.markers.tolist() == [0, 1]                 # its own markers do not follow
+    pca.set_markers(None)
+    settle(qapp)
+    assert pca.fitted is None and pca.state.text() == "no marker" and len(pca.cells) == 0
+
+
+def test_spread_from_the_controls(window, qapp):
+    c = window.control
+    c.spread.setCurrentText("q10-q90")
+    c.floor.setValue(1.5)
+    c._spread_chosen()
+    settle(qapp)
+    assert window.s.spread_name == "q10-q90" and window.s.floor == 1.5
+    assert (window.s.iqr_marker >= 1.5).all()
 
 
 def test_apply_writes_the_result(window, tmp_path):
