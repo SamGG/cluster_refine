@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtCore import QEventLoop, QPointF, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QDockWidget
 
-from cluster_refine import browse, read_inputs, read_result
+from cluster_refine import __version__, browse, read_inputs, read_result
 from cluster_refine.__main__ import main
 from cluster_refine.model.pca import Fit, top_markers
 from cluster_refine.model.session import Session
@@ -265,4 +265,4 @@ def test_command_line(tmp_path, capsys):
     assert main([str(tmp_path / "nothing")]) == 1
     assert "No meta.json" in capsys.readouterr().err
     out = subprocess.run([sys.executable, "-m", "cluster_refine", "--version"], capture_output=True, text=True)
-    assert out.returncode == 0 and "cluster_refine 0.1.0" in out.stdout
+    assert out.returncode == 0 and f"cluster_refine {__version__}" in out.stdout
