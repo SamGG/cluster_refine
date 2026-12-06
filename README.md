@@ -74,6 +74,17 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 - Cells are drawn in a random order fixed when the window opens, so overlaps are fair; with a selection, the
   other cells are drawn first in grey, the selected cells on top.
 - In cell mode, the coloured part of each bar of the cluster sizes is the fraction of the cluster selected.
+- Minimum spanning tree: one node per cluster (area: its size), joining the clusters with the closest medians on
+  the markers in use, each divided by IQR_marker. Every edge has about the same length; nodes keep their place
+  after an edit or a change of markers (its "..." menu: Lay out again, Cluster numbers). Click a node to select
+  its cluster.
+- Parallel coordinates and violins: the markers in use as vertical axes (common scale), never one line per cell.
+  Layers (its "..." menu): cluster lines (medians; click a line to select its cluster), spread bands and violins
+  of the selected clusters (the first 8) and of the selected cells (black), and a grey background violin of all
+  the cells or balanced (every cluster counts for at most 500 cells, the default). Box: drag along an axis to draw
+  a box (one per marker); the boxes select the cells inside every box (combined as a gate is), or the clusters
+  whose median is inside every box. Move or resize a box with its handles, right-click to remove it; the boxes
+  stay while the selection is the one they made.
 - The "..." menu of a 2D plot: Colour by cluster or by density, Enlarge dots (each cell drawn 3 times wider),
   Density gate threshold (on a density view, a gate keeps only the cells of the pixels at least that dense;
   lighter pixels are shown in grey). The PCA: Enlarge dots, Marker vectors (on by default), Markers... (its own
@@ -102,7 +113,7 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 0.1.0 (milestone M1a): median heatmap, sizes, 2D plots, cluster selection, result.
 M2: spread, comparison of the selected clusters, PCA. M3: cell mode, gates, density gate.
 M4: editing (merge, new cluster, unassign, undo), autosave and resume, confusion matrix.
-Next: tree and parallel coordinates (M5).
+M5: minimum spanning tree, parallel coordinates and violins with boxes.
 
 ## Development
 
