@@ -1,8 +1,10 @@
-"""PCA of the cells of the selected clusters (all the clusters when none is selected).
+"""PCA of the selected cells, or of the cells of the selected clusters (all the clusters when none is selected).
 
 Following (default): refitted when the selection, the clustering, the spread or the markers change. Stopped: the
-axes stay, and the cells of the clusters selected since then are projected on them. The PCA uses the markers of
-the other views, or its own subset."""
+axes stay, and the cells selected since then are projected on them. Frozen by a gate: from the first vertex of a
+gate drawn on the PCA and while that gate holds, the axes and the cells shown stay (only their colours follow the
+selection); Following ends it, removes the polygon and keeps the selected cells. The PCA uses the markers of the
+other views, or its own subset."""
 from __future__ import annotations
 
 import math
@@ -14,6 +16,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QLabel, QLi
                                QSizePolicy, QToolButton, QVBoxLayout)
 
 from ..model.pca import Fit, balanced, cap_for, fit, project, top_markers
+from ..model.raster import span
 from ..model.session import CLUSTERING, MARKERS, SELECTION, SPREAD, Session
 from .common import Hub
 from .plot2d import CellPlot
@@ -33,8 +36,7 @@ def vectors(f: Fit, px: np.ndarray, py: np.ndarray, names: list[str]) -> list[tu
         return []
     load = f.loadings(len(names))[top]
     longest = float(np.hypot(load[:, 0], load[:, 1]).max()) or 1.0
-    ext = [np.subtract(*np.percentile(v[np.isfinite(v)], [99.9, 0.1])) if np.isfinite(v).any() else 1.0
-           for v in (px, py)]
+    ext = [hi - lo for lo, hi in (span(px), span(py))]
     k = VECTOR_SPAN * float(min(ext) or 1.0) / longest
     out = [[names[j], float(a * k), float(b * k)] for j, (a, b) in zip(top, load)]
     near = SAME_TIP * longest * k
@@ -54,6 +56,8 @@ class PcaView(CellPlot):
         super().__init__(session, hub, lut)
         self.fitted = None                    # model.pca.Fit
         self.own_markers: list[int] | None = None
+        self.frozen_gate = False
+        self._follow_before = True
         self.follow = QToolButton()
         self.follow.setCheckable(True)
         self.follow.setChecked(True)
@@ -77,7 +81,7 @@ class PcaView(CellPlot):
         self.vector_items: list = []
         self.vb.sigRangeChanged.connect(lambda *a: self.orient_vectors())
         self.vb.sigResized.connect(lambda *a: self.orient_vectors())
-        self.timer = QTimer(self, singleShot=True, interval=0)
+        self.timer = QTimer(self, singleShot=True, interval=30)    # after the other views are repainted
         self.timer.timeout.connect(self.update_pca)
         hub.changed.connect(self.on_change)
         self._follow_toggled(True)
@@ -95,23 +99,70 @@ class PcaView(CellPlot):
         self.update_pca(refit=True)
 
     def _follow_toggled(self, on: bool) -> None:
+        if on and self.frozen_gate:            # leaving a gate: the polygon goes, the selected cells stay
+            self.frozen_gate = False
+            self.drop_gate()
         self.follow.setText("Following" if on else "Stopped")
         if on:
             self.update_pca(refit=True)
         else:
             self._show_state()
 
+    # frozen by a gate: from its first vertex, while the gate holds (axes and cells stay)
+    def gate_started(self) -> None:
+        if not self.frozen_gate:
+            self.frozen_gate = True
+            self._follow_before = self.following
+            self.follow.blockSignals(True)
+            self.follow.setChecked(False)
+            self.follow.blockSignals(False)
+            self.follow.setText("Frozen (gate)")
+            self._show_state()
+
+    def gate_cancelled(self) -> None:
+        if self.gate_poly is None:              # no gate of this plot holds: freeze no more
+            self._unfreeze()
+
+    def gate_removed(self) -> None:
+        self._unfreeze()
+
+    def _unfreeze(self) -> None:
+        if not self.frozen_gate:
+            return
+        self.frozen_gate = False
+        self.follow.blockSignals(True)
+        self.follow.setChecked(self._follow_before)
+        self.follow.blockSignals(False)
+        self.follow.setText("Following" if self._follow_before else "Stopped")
+        self.timer.start()
+
     def on_change(self, what: str) -> None:
+        if self.frozen_gate:
+            if what in (SELECTION, CLUSTERING):
+                self.redraw_timer.start()      # same cells, new colours
+            return
         if what in (SELECTION, CLUSTERING, SPREAD) or (what == MARKERS and self.own_markers is None):
             self.timer.start()
 
-    def update_pca(self, refit: bool | None = None) -> None:
+    def content(self) -> tuple[np.ndarray, np.ndarray]:
+        """(cells in the drawing order, their clusters): the selected cells, else the cells of the selected
+        clusters, else all the cells."""
         s = self.s
+        if s.cell_mask is not None:
+            cells = s.order[s.cell_mask[s.order]]
+            return cells, np.unique(s.codes[cells])
         clusters = s.selected()
         if not len(clusters):
             clusters = s.present
+        return s.cells_of(clusters), clusters
+
+    def update_pca(self, refit: bool | None = None) -> None:
+        if self.frozen_gate:
+            self.redraw_timer.start()
+            return
+        s = self.s
+        cells, clusters = self.content()
         self.clusters = clusters
-        cells = s.cells_of(clusters)
         refit = (self.following or self.fitted is None) if refit is None else refit
         if refit:
             sample = cells[balanced(s.codes[cells], cap_for(len(clusters)))]
@@ -170,10 +221,15 @@ class PcaView(CellPlot):
         if self.fitted is None:
             self.state.setText("no marker" if not self.markers() else "too few cells")
             return
-        which = "selected" if len(self.s.selected()) else "all"
+        if self.frozen_gate:
+            self.state.setText(f"{len(self.cells):,} cells, frozen while the gate holds")
+            return
+        if self.s.cell_mask is not None:
+            which = "selected cells"
+        else:
+            which = ("selected" if len(self.s.selected()) else "all") + " clusters"
         own = "" if self.own_markers is None else f", {len(self.fitted.markers)} own markers"
-        self.state.setText(f"{which} clusters ({len(self.cells):,} cells), fit on "
-                           f"{self.fitted.cells:,}{own}")
+        self.state.setText(f"{which} ({len(self.cells):,} cells), fit on {self.fitted.cells:,}{own}")
 
     def choose_markers(self) -> None:
         d = MarkerDialog(self.s.inputs.names, self.own_markers, self.s.markers_on, self)

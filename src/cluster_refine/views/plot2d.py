@@ -1,26 +1,42 @@
 """2D views of cells drawn as an image: two axes (embedding axes or markers), coloured by cluster or by
-density. CellPlot draws any set of cells; Plot2D shows all the cells on axes chosen by the user."""
+density. CellPlot draws any set of cells and holds the polygon gate tool; Plot2D shows all the cells on axes
+chosen by the user.
+
+Drawing: the cells are drawn in a fixed random order (Session.order), so that where cells overlap the one on
+top is a fair draw. With a selection, the other cells are drawn first in grey and the selected cells on top.
+
+Gates: with the Gate button on, clicks add the vertices of a polygon; a double-click, or a click on the first
+vertex, closes it and selects its cells (combined with the selection as the control panel says: replace, add,
+remove, intersect); a right-click cancels. On a density view, a threshold keeps only the cells of the pixels
+at least that dense. The polygon stays drawn while the selection it made still holds."""
 from __future__ import annotations
 
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QAction, QActionGroup
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QSpinBox, QToolButton, QVBoxLayout, QWidget,
+                               QWidgetAction)
 
-from ..model.raster import dilate, raster
+from ..model.raster import dilate, in_polygon, raster, span
 from ..model.session import CLUSTERING, SELECTION, Session
 from .common import BACKGROUND, DIM, Hub, ctrl, plot_widget, small_combo
 
 COLOURS = ("cluster", "density")
-BIG = 1             # enlarged dots: 1 pixel more on each side, 3 times the width
+BIG = 1                          # enlarged dots: 1 pixel more on each side, 3 times the width
+LOW_DENSITY = (232, 232, 232, 255)
+GATE_PEN = pg.mkPen((200, 0, 0), width=2)
+DRAW_PEN = pg.mkPen((200, 0, 0), width=1.5, style=Qt.PenStyle.DashLine)
+CLOSE_PIXELS = 8                 # a click this close to the first vertex closes the polygon
 
 
 class CellPlot(QWidget):
-    """Subclasses fill self.bar (a row of controls above the plot), end it with add_options() (the menu of the
-    plot, self.menu, where they may add items) and call set_points(cells, px, py): the cells (indices, in the
-    drawing order) and their coordinates."""
+    """Subclasses fill self.bar (a row of controls above the plot), end it with add_options() (the Gate button
+    and the menu of the plot, self.menu, where they may add items) and call set_points(cells, px, py): the cells
+    (indices, in the drawing order) and their coordinates."""
     TIP = ("Click: select the cluster of a cell (Ctrl: add or remove). Drag: move. Wheel: zoom. "
-           "Double-click: whole view.")
+           "Double-click: whole view. Gate: click the vertices, double-click or click the first vertex to close, "
+           "right-click to cancel.")
 
     def __init__(self, session: Session, hub: Hub, lut: np.ndarray):
         super().__init__()
@@ -44,11 +60,32 @@ class CellPlot(QWidget):
         self.enlarge.setToolTip("Draw every cell 3 times bigger")
         self.enlarge.toggled.connect(lambda *a: self.redraw_timer.start())
 
+        self.gate_button = QToolButton()
+        self.gate_button.setText("Gate")
+        self.gate_button.setCheckable(True)
+        self.gate_button.setToolTip("Draw a polygon gate: click the vertices, double-click or click the first "
+                                    "vertex to close, right-click to cancel")
+        self.gate_button.toggled.connect(self._gate_toggled)
+        self.poly: list[tuple[float, float]] | None = None      # the gate being drawn
+        self.rubber = pg.PlotCurveItem(pen=DRAW_PEN)
+        self.gate_item = pg.PlotCurveItem(pen=GATE_PEN)
+        for item in (self.rubber, self.gate_item):
+            item.setZValue(20)
+            item.setVisible(False)
+            self.vb.addItem(item)
+        self.gate_poly: list[tuple[float, float]] | None = None  # the last gate applied, while it holds
+        self.gate_epoch: int | None = None
+        self.threshold = 0.0                                     # density gate, fraction of the colour scale
+
         self.cells = np.empty(0, np.int32)
         self.px = self.py = np.empty(0, np.float32)
         self.key = None                        # view for which owner was computed
         self.owner = self.pix = None
+        self.top = None                        # owner of the selected cells (drawn on top), -1 elsewhere
+        self.top_key = None
+        self._sel_key, self._sel = None, None
         self.shown = None                      # owner as drawn (enlarged dots cover their neighbours)
+        self.density = None                    # density per pixel, 0-1 (log), when coloured by density
         self.size = (0, 0)
         self.redraw_timer = QTimer(self, singleShot=True, interval=0)
         self.redraw_timer.timeout.connect(self.redraw)
@@ -57,8 +94,11 @@ class CellPlot(QWidget):
         self.vb.sigRangeChanged.connect(lambda *a: self.range_timer.start())
         self.vb.sigResized.connect(lambda *a: self.range_timer.start())     # same range, more or fewer pixels
         self.pw.scene().sigMouseClicked.connect(self.clicked)
+        self.pw.scene().sigMouseMoved.connect(self._moved)
+        hub.changed.connect(self._gate_check)
 
     def add_options(self) -> None:
+        self.bar.addWidget(self.gate_button)
         button = QToolButton()
         button.setText("...")
         button.setToolTip("Options of this plot")
@@ -71,51 +111,72 @@ class CellPlot(QWidget):
 
     def set_points(self, cells: np.ndarray, px: np.ndarray, py: np.ndarray, whole: bool = True) -> None:
         self.cells, self.px, self.py = cells, px, py
-        self.key = None
+        self.key = self.top_key = self._sel_key = None
+        if self.gate_poly is not None:         # other coordinates: the polygon means nothing any more
+            self.drop_gate()
         if whole:
             self.whole_view()
         else:
             self.redraw_timer.start()
 
     def whole_view(self) -> None:
-        def span(v):
-            v = v[np.isfinite(v)]
-            if not len(v):
-                return (0.0, 1.0)
-            lo, hi = np.percentile(v, [0.1, 99.9])
-            return (lo, hi) if hi > lo else (lo - 0.5, hi + 0.5)
         self.vb.setRange(xRange=span(self.px), yRange=span(self.py), padding=0.02)
         self.redraw_timer.start()
+
+    # ---- drawing
+    def selected_of_cells(self) -> np.ndarray | None:
+        """For each of self.cells, is it selected? None when nothing is selected."""
+        key = (self.s.sel_version, id(self.cells), len(self.cells))
+        if key != self._sel_key:
+            m = self.s.selection_mask()
+            self._sel = None if m is None else m[self.cells]
+            self._sel_key = key
+        return self._sel
 
     def redraw(self) -> None:
         (x0, x1), (y0, y1) = self.vb.viewRange()
         dpr = self.devicePixelRatioF()
         w, h = max(int(self.vb.width() * dpr), 2), max(int(self.vb.height() * dpr), 2)
         key = (x0, x1, y0, y1, w, h)
+        rect = (x0, y0, x1, y1)
         if key != self.key:                    # positions changed: which cell is in which pixel
-            self.owner, self.pix = raster(self.px, self.py, (x0, y0, x1, y1), w, h)
+            self.owner, self.pix = raster(self.px, self.py, rect, w, h)
             self.key, self.size = key, (w, h)
         big = self.enlarge.isChecked()
-        owner = dilate(self.owner.reshape(h, w), BIG).ravel() if big else self.owner
-        self.shown = owner
-        drawn = owner >= 0
+        base = dilate(self.owner.reshape(h, w), BIG).ravel() if big else self.owner
         rgba = np.empty((w * h, 4), np.uint8)
         rgba[:] = BACKGROUND
+        top = None
         if self.colour() == "density":
             v = np.log1p(np.bincount(self.pix, minlength=w * h).astype(np.float32))
             v /= max(float(v.max()), 1.0)
+            self.density = v
             if big:
                 v = dilate(v.reshape(h, w), BIG).ravel()
             lut = pg.colormap.get("inferno").getLookupTable(nPts=256, alpha=True)
+            drawn = base >= 0
             rgba[drawn] = lut[(v[drawn] * 255).astype(np.int32)]
+            if self.threshold > 0:
+                rgba[drawn & (v < self.threshold)] = LOW_DENSITY
         else:
-            lut = self.lut
-            if self.s.clusters:
-                lut = np.empty_like(self.lut)
-                lut[:] = DIM
-                sel = [c for c in self.s.clusters if 0 <= c < len(lut)]
-                lut[sel] = self.lut[sel]
-            rgba[drawn] = lut[self.s.codes[self.cells[owner[drawn]]]]
+            self.density = None
+            codes = self.s.codes
+            sel = self.selected_of_cells()
+            if sel is None:
+                drawn = base >= 0
+                rgba[drawn] = self.lut[codes[self.cells[base[drawn]]]]
+            else:
+                tkey = (key, self._sel_key)
+                if tkey != self.top_key:       # selected cells only, drawn on top of the grey ones
+                    sub = np.flatnonzero(sel)
+                    t, _ = raster(self.px[sub], self.py[sub], rect, w, h)
+                    self.top = np.where(t >= 0, sub[np.maximum(t, 0)] if len(sub) else -1, -1)
+                    self.top_key = tkey
+                top = dilate(self.top.reshape(h, w), BIG).ravel() if big else self.top
+                rgba[base >= 0] = DIM
+                on = top >= 0
+                rgba[on] = self.lut[codes[self.cells[top[on]]]]
+        self.shown = base if top is None else np.where(top >= 0, top, base)
         self.img.setImage(rgba.reshape(h, w, 4), autoLevels=False)
         self.img.setRect(QRectF(x0, y0, x1 - x0, y1 - y0))
 
@@ -131,6 +192,9 @@ class CellPlot(QWidget):
         return None
 
     def clicked(self, ev) -> None:
+        if self.poly is not None:
+            self._gate_click(ev)
+            return
         pos = ev.scenePos()
         if ev.button() != Qt.MouseButton.LeftButton or not self.vb.sceneBoundingRect().contains(pos):
             return
@@ -144,6 +208,112 @@ class CellPlot(QWidget):
         elif not ctrl(ev):
             self.s.clear_selection()
 
+    # ---- gates
+    def _gate_toggled(self, on: bool) -> None:
+        if on:
+            self.poly = []
+            self.vb.setCursor(Qt.CursorShape.CrossCursor)
+        elif self.poly is not None:
+            self.cancel_gate()
+
+    def _stop_drawing(self) -> None:
+        self.poly = None
+        self.rubber.setVisible(False)
+        self.vb.unsetCursor()
+        self.gate_button.blockSignals(True)
+        self.gate_button.setChecked(False)
+        self.gate_button.blockSignals(False)
+
+    def _gate_click(self, ev) -> None:
+        pos = ev.scenePos()
+        if ev.button() == Qt.MouseButton.RightButton:
+            self.cancel_gate()
+            return
+        if ev.button() != Qt.MouseButton.LeftButton or not self.vb.sceneBoundingRect().contains(pos):
+            return
+        if ev.double():
+            self.close_gate()
+            return
+        if len(self.poly) >= 3:
+            first = self.vb.mapViewToScene(pg.Point(*self.poly[0]))
+            if (first - pos).manhattanLength() <= CLOSE_PIXELS:
+                self.close_gate()
+                return
+        pt = self.vb.mapSceneToView(pos)
+        self.add_vertex(pt.x(), pt.y())
+
+    def add_vertex(self, x: float, y: float) -> None:
+        if self.poly is None:
+            self.gate_button.setChecked(True)
+        self.poly.append((float(x), float(y)))
+        if len(self.poly) == 1:
+            self.gate_started()
+        self._show_rubber(self.poly)
+
+    def _moved(self, pos) -> None:
+        if self.poly and self.vb.sceneBoundingRect().contains(pos):
+            p = self.vb.mapSceneToView(pos)
+            self._show_rubber(self.poly + [(p.x(), p.y())])
+
+    def _show_rubber(self, pts) -> None:
+        xs, ys = zip(*pts)
+        self.rubber.setData(list(xs), list(ys))
+        self.rubber.setVisible(True)
+
+    def close_gate(self) -> None:
+        poly = self.poly or []
+        self._stop_drawing()
+        if len(poly) >= 3:
+            self.apply_gate(poly)
+        else:
+            self.gate_cancelled()
+
+    def cancel_gate(self) -> None:
+        self._stop_drawing()
+        self.gate_cancelled()
+
+    def gate_cells(self, poly) -> np.ndarray:
+        """Cells inside the polygon (and, on a density view with a threshold, in dense enough pixels)."""
+        idx = in_polygon(self.px, self.py, poly)
+        if self.colour() == "density" and self.threshold > 0 and self.density is not None and self.key:
+            x0, x1, y0, y1, w, h = self.key
+            ix = np.floor((self.px[idx] - x0) * (w / (x1 - x0))).astype(np.int64)
+            iy = np.floor((self.py[idx] - y0) * (h / (y1 - y0))).astype(np.int64)
+            inside = (ix >= 0) & (ix < w) & (iy >= 0) & (iy < h)
+            idx, ix, iy = idx[inside], ix[inside], iy[inside]
+            idx = idx[self.density[iy * w + ix] >= self.threshold]
+        return self.cells[idx]
+
+    def apply_gate(self, poly) -> None:
+        cells = self.gate_cells(poly)
+        self.gate_epoch = None                 # this plot's previous polygon gives way to the new one
+        self.gate_poly = [tuple(p) for p in poly]
+        xs, ys = zip(*(self.gate_poly + self.gate_poly[:1]))
+        self.gate_item.setData(list(xs), list(ys))
+        self.gate_item.setVisible(True)
+        self.s.select_cells(cells)
+        self.gate_epoch = self.s.gate_epoch
+
+    def drop_gate(self) -> None:
+        """Remove the polygon (the selection stays)."""
+        self.gate_poly, self.gate_epoch = None, None
+        self.gate_item.setVisible(False)
+
+    def _gate_check(self, what: str) -> None:
+        if what == SELECTION and self.gate_epoch is not None and self.gate_epoch != self.s.gate_epoch:
+            self.drop_gate()
+            self.gate_removed()
+
+    # hooks for subclasses
+    def gate_started(self) -> None:
+        pass
+
+    def gate_cancelled(self) -> None:
+        pass
+
+    def gate_removed(self) -> None:
+        pass
+
 
 class Plot2D(CellPlot):
     def __init__(self, session: Session, hub: Hub, lut: np.ndarray, x: str, y: str, colour: str = "cluster"):
@@ -156,22 +326,58 @@ class Plot2D(CellPlot):
             self.sources.setdefault(name, (session.inputs.x, j))
         names = list(self.sources)
 
-        self.cx, self.cy, self.cc = small_combo(names), small_combo(names), small_combo(COLOURS)
-        for cb, items, value in ((self.cx, names, x), (self.cy, names, y), (self.cc, COLOURS, colour)):
-            cb.setCurrentText(value if value in items else items[0])
+        self.cx, self.cy = small_combo(names), small_combo(names)
+        for cb, value in ((self.cx, x), (self.cy, y)):
+            cb.setCurrentText(value if value in names else names[0])
             self.bar.addWidget(cb, 1)
         self.cx.setToolTip("Horizontal axis")
         self.cy.setToolTip("Vertical axis")
-        self.cc.setToolTip("Colour of the cells")
+        # the colour of the cells, in the menu (a combo would widen the dock)
+        sep = self.menu.insertSeparator(self.enlarge)
+        group = QActionGroup(self)
+        self.colour_actions = {}
+        for name in COLOURS:
+            a = QAction(f"Colour by {name}", self, checkable=True)
+            group.addAction(a)
+            self.menu.insertAction(sep, a)
+            a.toggled.connect(lambda on: on and self.redraw_timer.start())
+            self.colour_actions[name] = a
+        self.colour_actions[colour if colour in COLOURS else COLOURS[0]].setChecked(True)
+        self.menu.addSeparator()
+        self.add_density_threshold()
         self.add_options()
         hub.changed.connect(self.on_change)
         self.cx.currentIndexChanged.connect(self.set_axes)
         self.cy.currentIndexChanged.connect(self.set_axes)
-        self.cc.currentIndexChanged.connect(lambda *a: self.redraw_timer.start())   # not start(index)
         self.set_axes()
 
+    def set_colour(self, name: str) -> None:
+        self.colour_actions[name].setChecked(True)
+
+    def add_density_threshold(self) -> None:
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(8, 2, 8, 2)
+        row.addWidget(QLabel("Density gate: pixels at least"))
+        self.threshold_box = QSpinBox()
+        self.threshold_box.setRange(0, 99)
+        self.threshold_box.setSuffix(" %")
+        self.threshold_box.setToolTip("With the colour 'density': a gate keeps only the cells of the pixels at "
+                                      "least this dense (% of the colour scale); lighter pixels are shown in grey")
+        self.threshold_box.valueChanged.connect(self.set_threshold)
+        row.addWidget(self.threshold_box)
+        action = QWidgetAction(self.menu)
+        action.setDefaultWidget(box)
+        self.menu.addAction(action)
+
+    def set_threshold(self, percent: int) -> None:
+        self.threshold = percent / 100
+        if self.threshold_box.value() != percent:
+            self.threshold_box.setValue(percent)
+        self.redraw_timer.start()
+
     def colour(self) -> str:
-        return self.cc.currentText()
+        return next(name for name, a in self.colour_actions.items() if a.isChecked())
 
     def on_change(self, what: str) -> None:
         if what in (CLUSTERING, SELECTION):

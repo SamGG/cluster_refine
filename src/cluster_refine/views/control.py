@@ -72,6 +72,17 @@ class ControlPanel(QWidget):
         self.selection = QLabel()
         self.selection.setWordWrap(True)
         bl.addWidget(self.selection)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Gate:"))
+        self.combine = QComboBox()
+        for how, text in (("replace", "replace"), ("add", "add"), ("remove", "remove"),
+                          ("intersect", "intersect")):
+            self.combine.addItem(text, how)
+        self.combine.setToolTip("How a new gate changes the selection: replace it, add its cells, remove its "
+                                "cells, or keep only the cells in both (the cells of selected clusters count)")
+        self.combine.currentIndexChanged.connect(lambda *a: session.set_combine(self.combine.currentData()))
+        row.addWidget(self.combine, 1)
+        bl.addLayout(row)
         clear = QPushButton("Clear selection")
         clear.clicked.connect(session.clear_selection)
         bl.addWidget(clear)
@@ -132,8 +143,13 @@ class ControlPanel(QWidget):
     def on_change(self, what: str) -> None:
         if what in (SELECTION, CLUSTERING):
             s = self.s
-            self.mode.setText("<b>Mode: clusters</b>")
-            if s.clusters:
+            self.mode.setText(f"<b>Mode: {s.mode}</b>")
+            if s.mode == "cells":
+                n = int(s.cell_mask.sum())
+                touched = int((s.selected_counts()[1:] > 0).sum())
+                self.selection.setText(f"{n:,} cells ({100 * n / max(s.inputs.n, 1):.1f}%), "
+                                       f"in {touched} clusters")
+            elif s.clusters:
                 n = int(s.counts[[c for c in s.clusters if c < len(s.counts)]].sum())
                 names = ", ".join(str(c) for c in sorted(s.clusters))
                 self.selection.setText(f"{len(s.clusters)} clusters ({n:,} cells): {names}")

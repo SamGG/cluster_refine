@@ -73,7 +73,7 @@ class RefineWindow(QMainWindow):
         self.control = ControlPanel(session, self.hub)
         self.control_dock = self._dock("Controls", self.control)
         self.control_dock.setMinimumWidth(CONTROL_WIDTH - 40)
-        self.addDockWidget(LEFT, self.control_dock)
+        self.addDockWidget(RIGHT, self.control_dock, Qt.Orientation.Horizontal)   # a full-height column
         self.control.dock_side.connect(self.dock_control)
         self.control.apply.connect(lambda: self.finish("applied"))
         self.control.cancel.connect(lambda: self.finish("cancelled"))

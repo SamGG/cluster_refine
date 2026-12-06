@@ -3,7 +3,7 @@ import sys
 
 import numpy as np
 import pytest
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QPointF, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QDockWidget
 
 from cluster_refine import browse, read_inputs, read_result
@@ -27,7 +27,11 @@ def window(qapp, inputs_dir, tmp_path):
     w.close()
 
 
-def settle(qapp):
+def settle(qapp, ms: int = 60):
+    """Run the event loop a little: the views redraw on timers (the PCA after 30 ms)."""
+    loop = QEventLoop()
+    QTimer.singleShot(ms, loop.quit)
+    loop.exec()
     for _ in range(3):
         qapp.processEvents()
 
@@ -39,8 +43,8 @@ def test_grid_of_views_and_controls(window):
         ["Parallel coordinates", "Comparison of the selected clusters", "2D plot 3", "2D plot 4"],
         ["Cluster sizes", "Confusion matrix", "PCA", "2D plot 5"]]
     assert len(window.findChildren(QDockWidget)) == 13
-    assert window.dockWidgetArea(window.control_dock) == Qt.DockWidgetArea.LeftDockWidgetArea
-    assert window.plots[1].cx.currentText() == "umap 1" and window.plots[2].cc.currentText() == "density"
+    assert window.dockWidgetArea(window.control_dock) == Qt.DockWidgetArea.RightDockWidgetArea   # at start
+    assert window.plots[1].cx.currentText() == "umap 1" and window.plots[2].colour() == "density"
 
 
 def test_columns_of_views_are_even(window, qapp):
@@ -54,8 +58,7 @@ def test_columns_of_views_are_even(window, qapp):
 
 
 def test_controls_dock_on_either_side(window, qapp):
-    window.control.dock_right.trigger()
-    settle(qapp)
+    settle(qapp)                                         # on the right at start
     assert window.dockWidgetArea(window.control_dock) == Qt.DockWidgetArea.RightDockWidgetArea
     panel = window.control_dock.geometry()
     top, bottom = window.grid[0][0].geometry().top(), window.grid[2][0].geometry().bottom()
@@ -66,6 +69,11 @@ def test_controls_dock_on_either_side(window, qapp):
     settle(qapp)
     assert not window.control_dock.isFloating()
     assert window.dockWidgetArea(window.control_dock) == Qt.DockWidgetArea.LeftDockWidgetArea
+    panel = window.control_dock.geometry()
+    assert panel.right() < min(d.geometry().left() for row in window.grid for d in row)
+    window.control.dock_right.trigger()
+    settle(qapp)
+    assert window.dockWidgetArea(window.control_dock) == Qt.DockWidgetArea.RightDockWidgetArea
 
 
 def test_selection_is_shared_by_the_views(window, qapp):

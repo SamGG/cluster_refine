@@ -35,12 +35,21 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
   comparison of the selected clusters, 2D plot (density), 2D plot / cluster sizes, confusion matrix, PCA,
   2D plot.
 - Every view is a dock: drag its title to move it, use its button to detach it. View > Reset layout.
-- The control panel (clustering, spread, selection, markers in use, Apply / Cancel) docks on the left or the
-  right (its Panel menu, or the View menu).
-- Click a cluster in any view to select it, Ctrl+click to add or remove one. In a 2D plot: drag to move,
-  wheel to zoom, double-click for the whole view.
-- The "..." menu of a 2D plot or of the PCA: Enlarge dots (each cell drawn 3 times wider). In the PCA, also
-  Marker vectors (on by default) and Markers... (its own markers).
+- The control panel (clustering, spread, selection, how a gate combines, markers in use, Apply / Cancel) is on
+  the right; it docks on the left or the right (its Panel menu, or the View menu).
+- Two selection modes, shown in the control panel. Clusters: click a cluster in any view to select it,
+  Ctrl+click to add or remove one. Cells: the Gate button of a 2D plot or of the PCA draws a polygon (click the
+  vertices; double-click or click the first vertex to close; right-click to cancel). A gate replaces the
+  selection, adds to it, removes from it or intersects it (the cells of selected clusters count). A polygon stays
+  drawn while the selection it made holds. In a 2D plot: drag to move, wheel to zoom, double-click for the whole
+  view.
+- Cells are drawn in a random order fixed when the window opens, so overlaps are fair; with a selection, the
+  other cells are drawn first in grey, the selected cells on top.
+- In cell mode, the coloured part of each bar of the cluster sizes is the fraction of the cluster selected.
+- The "..." menu of a 2D plot: Colour by cluster or by density, Enlarge dots (each cell drawn 3 times wider),
+  Density gate threshold (on a density view, a gate keeps only the cells of the pixels at least that dense;
+  lighter pixels are shown in grey). The PCA: Enlarge dots, Marker vectors (on by default), Markers... (its own
+  markers).
 
 ## Statistics
 
@@ -52,7 +61,9 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
   median - reference, spread / IQR_marker, and the medians with the reference on top. The reference is the
   mean of the medians of the selected clusters, or all the cells when one cluster is selected. Markers can be
   sorted by their largest difference.
-- PCA of the cells of the selected clusters (all clusters when none is selected): fitted on a balanced sample
+- PCA of the selected cells, or of the cells of the selected clusters (all clusters when none is selected).
+  A gate drawn on it freezes it (axes and cells) while that gate holds; Following ends it. Fitted on a balanced
+  sample
   (at most 5,000 cells per cluster, 100,000 in all), each marker divided by its IQR_marker; it follows the
   selection or is stopped (its axes stay), and uses the markers of the other views or its own.
   The 2 markers with the largest absolute loading on each axis are drawn as arrows from the centre (their
@@ -61,8 +72,8 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
 ## Status
 
 0.1.0 (milestone M1a): median heatmap, sizes, 2D plots, cluster selection, result.
-In progress (M2): spread, comparison of the selected clusters, PCA.
-Next: cell gates (M3), editing with undo (M4), tree and parallel coordinates (M5).
+M2: spread, comparison of the selected clusters, PCA. In progress (M3): cell mode, gates, density gate.
+Next: editing with undo (M4), tree and parallel coordinates (M5).
 
 ## Development
 

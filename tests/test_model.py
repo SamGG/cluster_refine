@@ -59,6 +59,23 @@ def test_raster_last_cell_wins_and_outside_is_empty():
     assert pix.tolist() == [0, 0, 7]
 
 
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_polygon_gate_by_grid_equals_the_exact_test(seed):
+    rng = np.random.default_rng(seed)
+    xs, ys = rng.normal(0, 1, (2, 200_000)).astype(np.float32)
+    a = np.sort(rng.uniform(0, 2 * np.pi, 10))
+    r = rng.uniform(0.3, 2.5, 10)                       # a random concave 10-vertex polygon
+    poly = list(zip(r * np.cos(a), r * np.sin(a)))
+    fast = in_polygon(xs, ys, poly, exact_below=0)
+    exact = in_polygon(xs, ys, poly, exact_below=10 ** 9)
+    assert len(exact) > 1000
+    np.testing.assert_array_equal(fast, exact)
+    # points exactly on the borders of grid cells and on vertices
+    gx = np.repeat(np.linspace(-2.5, 2.5, 513), 513).astype(np.float32)
+    gy = np.tile(np.linspace(-2.5, 2.5, 513), 513).astype(np.float32)
+    np.testing.assert_array_equal(in_polygon(gx, gy, poly, exact_below=0), in_polygon(gx, gy, poly, exact_below=10 ** 9))
+
+
 def test_dilate_makes_squares_and_the_last_cell_wins():
     owner = np.full((5, 6), -1)
     owner[1, 1], owner[2, 2], owner[4, 5] = 7, 3, 0
