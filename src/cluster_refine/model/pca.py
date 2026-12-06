@@ -37,6 +37,7 @@ class Fit:
     axes: np.ndarray              # markers x 2, unit columns
     variance: np.ndarray          # fraction of the variance on each axis
     cells: int                    # size of the sample
+    corr: np.ndarray | None = None   # markers x 2: correlation of each marker with each axis, on the sample
 
     def loadings(self, p: int) -> np.ndarray:
         """p x 2: the axes over all the markers (0 for a marker not used)."""
@@ -74,7 +75,25 @@ def fit(x: np.ndarray, cells: np.ndarray, markers, scale: np.ndarray, previous: 
     f = Fit(markers, center, sc, axes, variance, len(cells))
     if previous is not None:
         align(f, previous, x.shape[0])
+    # corr(marker j, axis a) = loading * sqrt(eigenvalue) / sd of the scaled marker
+    sd = np.sqrt(np.diag(cov))
+    lam = np.zeros(2)
+    lam[:k] = w[:k]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        f.corr = np.nan_to_num(f.axes * np.sqrt(lam)[None, :] / sd[:, None])
     return f
+
+
+def best_axes(f: Fit) -> tuple[int, int] | None:
+    """The marker most correlated (in absolute value) with axis 1, and another one most correlated with axis
+    2; None with fewer than two markers."""
+    if f.corr is None or len(f.markers) < 2:
+        return None
+    c = np.abs(f.corr)
+    i = int(np.argmax(c[:, 0]))
+    second = c[:, 1].copy()
+    second[i] = -1
+    return int(f.markers[i]), int(f.markers[int(np.argmax(second))])
 
 
 def top_markers(f: Fit, per_axis: int = 2) -> list[int]:

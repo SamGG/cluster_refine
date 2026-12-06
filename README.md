@@ -13,7 +13,7 @@ an input folder (see [FORMAT.md](FORMAT.md)) that any program can write. In cyto
 pip install .                                   # or: pip install -e ".[test]" to develop
 
 python -m cluster_refine INPUT_DIR              # writes INPUT_DIR/result.json when the window closes
-python -m cluster_refine INPUT_DIR --result out/result.json
+python -m cluster_refine INPUT_DIR --result out/result.json --autosave out/autosave
 python -m cluster_refine --demo demo_dir        # synthetic cells, to try it
 ```
 
@@ -25,9 +25,29 @@ import cluster_refine as cr
 cr.write_inputs("in", intensities, markers, {"FlowSOM": codes},        # intensities: (cells, markers)
                 labels={"FlowSOM": {1: "T cells"}}, embeddings={"UMAP": umap_xy})
 result = cr.browse("in")                         # {"status": "applied", "codes": ..., ...} or {"status": "cancelled"}
+result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also written there; edits autosaved
 ```
 
 `browse` works with or without a running Qt application.
+
+## Editing
+
+- The clustering chosen in the control panel is copied; the edits change the copy, never the inputs. Choosing
+  another clustering drops the edits (after a confirmation).
+- Merge (Ctrl+M): the selected clusters go into the one with the smallest number, which keeps its colour and its
+  label. New cluster (Ctrl+N): the selected cells, or the cells of the selected clusters, go into one new cluster,
+  numbered after every code used so far (numbers are never reused). Unassign (Del): they get the code 0.
+- Undo (Ctrl+Z): the last 20 edits; each keeps the cells it changed and their previous codes. The edits applied
+  are listed in the control panel and returned as `history`.
+- IQR_marker stays the one of the clustering copied while it is edited.
+- Autosave (`--autosave DIR`, by default `INPUT_DIR/autosave`; `autosave=` of `browse`): the working copy is
+  written one second after each edit. On the next start on the same cells and source clustering, the user is
+  asked whether to resume it (resumed edits cannot be undone one by one). It is kept after Apply, and its folder
+  is given in `settings.autosave` of the result, so the caller removes it once the result is used.
+- Confusion matrix: the clusters being edited (rows) against another clustering (columns, by default the one
+  copied), as cells, % of the row or % of the column. Matching clusters are on the diagonal (Hungarian
+  assignment maximising the shared cells), then the unmatched clusters, then the unassigned cells. A click on a
+  square selects the cells shared by the two clusters (Ctrl: adds them).
 
 ## Window
 
@@ -41,8 +61,16 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
   Ctrl+click to add or remove one. Cells: the Gate button of a 2D plot or of the PCA draws a polygon (click the
   vertices; double-click or click the first vertex to close; right-click to cancel). A gate replaces the
   selection, adds to it, removes from it or intersects it (the cells of selected clusters count). A polygon stays
-  drawn while the selection it made holds. In a 2D plot: drag to move, wheel to zoom, double-click for the whole
-  view.
+  drawn while the selection it made holds. The last gate, while the selection is still the one it made, shows its
+  vertices as squares: drag a vertex, or Shift+drag inside the polygon to move it all; on release its cells are
+  combined again, the same way, with the selection it found. In a 2D plot: drag to move, wheel to zoom,
+  double-click for the whole view (from the smallest to the largest value, plus 5% of the range on each side).
+- Markers in the control panel: Copy puts the names of the markers in use on the clipboard, separated by tabs;
+  Paste uses the markers named in the clipboard (separated by tabs or lines; unknown names are listed).
+- The 2D plot right of the PCA has the option "Axes from the PCA" (on): after each fit, X is the marker most
+  correlated with PC1 and Y another one most correlated with PC2. Choosing an axis by hand turns it off.
+- F11 (View > Full screen): the window takes the whole screen, without its menu; F11 again restores it.
+  View > Show tooltips: off hides the tooltips of the views and of the control panel.
 - Cells are drawn in a random order fixed when the window opens, so overlaps are fair; with a selection, the
   other cells are drawn first in grey, the selected cells on top.
 - In cell mode, the coloured part of each bar of the cluster sizes is the fraction of the cluster selected.
@@ -72,8 +100,9 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
 ## Status
 
 0.1.0 (milestone M1a): median heatmap, sizes, 2D plots, cluster selection, result.
-M2: spread, comparison of the selected clusters, PCA. In progress (M3): cell mode, gates, density gate.
-Next: editing with undo (M4), tree and parallel coordinates (M5).
+M2: spread, comparison of the selected clusters, PCA. M3: cell mode, gates, density gate.
+M4: editing (merge, new cluster, unassign, undo), autosave and resume, confusion matrix.
+Next: tree and parallel coordinates (M5).
 
 ## Development
 

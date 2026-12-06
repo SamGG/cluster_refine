@@ -1,12 +1,15 @@
 """Control panel: clustering, selection, markers in use, Apply / Cancel, and where the panel is docked."""
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import (QComboBox, QDoubleSpinBox, QGroupBox, QHBoxLayout, QLabel, QListWidget,
-                               QListWidgetItem, QMenu, QPushButton, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+                               QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QToolButton,
+                               QVBoxLayout, QWidget)
 
 from ..model.compare import SPREADS
-from ..model.session import CLUSTERING, MARKERS, SELECTION, Session
+from ..model.session import CLUSTERING, MARKERS, SELECTION, UNDO_LIMIT, Session
 from .common import Hub
 
 LEFT, RIGHT = Qt.DockWidgetArea.LeftDockWidgetArea, Qt.DockWidgetArea.RightDockWidgetArea
@@ -40,8 +43,30 @@ class ControlPanel(QWidget):
         bl = QVBoxLayout(box)
         self.clustering = QComboBox()
         self.clustering.addItems([c.name for c in session.inputs.clusterings])
+        self.clustering.setToolTip("The clustering copied for editing. Choosing another one drops the edits")
         self.clustering.currentTextChanged.connect(self._clustering_chosen)
         bl.addWidget(self.clustering)
+        grid = QGridLayout()
+        self.merge_button = QPushButton("Merge")
+        self.merge_button.setToolTip("Merge the selected clusters into the one with the smallest number (Ctrl+M)")
+        self.new_button = QPushButton("New cluster")
+        self.new_button.setToolTip("Put the selected cells, or the cells of the selected clusters, into one new "
+                                   "cluster (Ctrl+N)")
+        self.unassign_button = QPushButton("Unassign")
+        self.unassign_button.setToolTip("Mark the selected cells, or the cells of the selected clusters, "
+                                        "unassigned (Del)")
+        self.undo_button = QPushButton("Undo")
+        self.undo_button.setToolTip(f"Undo the last edit (Ctrl+Z); the last {UNDO_LIMIT} edits can be undone")
+        for i, (b, fn) in enumerate(((self.merge_button, self.merge), (self.new_button, self.new_cluster),
+                                     (self.unassign_button, self.unassign), (self.undo_button, self.undo))):
+            b.clicked.connect(fn)
+            grid.addWidget(b, i // 2, i % 2)
+        bl.addLayout(grid)
+        self.history = QListWidget()
+        self.history.setToolTip("The edits, in order")
+        self.history.setMaximumHeight(90)
+        self.history.setWordWrap(True)
+        bl.addWidget(self.history)
         lay.addWidget(box)
 
         box = QGroupBox("Spread")
@@ -101,12 +126,22 @@ class ControlPanel(QWidget):
         self.markers_timer.timeout.connect(self._markers_chosen)
         self.markers.itemChanged.connect(lambda item: self.markers_timer.start())
         bl.addWidget(self.markers, 1)
-        row = QHBoxLayout()
-        for text, state in (("All", Qt.CheckState.Checked), ("None", Qt.CheckState.Unchecked)):
+        row = QGridLayout()
+        for i, (text, tip, fn) in enumerate((
+                ("All", "Use every marker", lambda: self.check_all(Qt.CheckState.Checked)),
+                ("None", "Use no marker", lambda: self.check_all(Qt.CheckState.Unchecked)),
+                ("Copy", "Copy the names of the markers in use, separated by tabs", self.copy_markers),
+                ("Paste", "Use the markers named in the clipboard (separated by tabs or lines)",
+                 self.paste_markers))):
             b = QPushButton(text)
-            b.clicked.connect(lambda checked=False, st=state: self.check_all(st))
-            row.addWidget(b)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda checked=False, f=fn: f())
+            row.addWidget(b, i // 2, i % 2)
         bl.addLayout(row)
+        self.markers_note = QLabel()
+        self.markers_note.setWordWrap(True)
+        self.markers_note.setVisible(False)
+        bl.addWidget(self.markers_note)
         lay.addWidget(box, 1)
 
         row = QHBoxLayout()
@@ -124,8 +159,43 @@ class ControlPanel(QWidget):
         self.on_change(SELECTION)
 
     def check_all(self, state: Qt.CheckState) -> None:
+        self._note("")
         for i in range(self.markers.count()):
             self.markers.item(i).setCheckState(state)
+
+    def checked_names(self) -> list[str]:
+        return [self.markers.item(i).text() for i in range(self.markers.count())
+                if self.markers.item(i).checkState() == Qt.CheckState.Checked]
+
+    def copy_markers(self) -> None:
+        names = self.checked_names()
+        QApplication.clipboard().setText("\t".join(names))
+        self._note(f"{len(names)} marker names copied")
+
+    def paste_markers(self, text: str | None = None) -> None:
+        """Check exactly the markers named in the text (the clipboard by default); unknown names are listed. A
+        text without any known name changes nothing."""
+        if text is None:
+            text = QApplication.clipboard().text()
+        names = [t.strip() for t in re.split(r"[\t\r\n]+", text or "") if t.strip()]
+        known = {self.markers.item(i).text(): i for i in range(self.markers.count())}
+        found = {known[n] for n in names if n in known}
+        unknown = list(dict.fromkeys(n for n in names if n not in known))
+        if not found:
+            self._note("No marker name in the clipboard" if not names else
+                       f"No known marker in the clipboard ({len(unknown)} unknown names)")
+            return
+        for i in range(self.markers.count()):
+            self.markers.item(i).setCheckState(Qt.CheckState.Checked if i in found else Qt.CheckState.Unchecked)
+        note = f"{len(found)} markers pasted"
+        if unknown:
+            shown = ", ".join(unknown[:5]) + (", ..." if len(unknown) > 5 else "")
+            note += f"; unknown: {shown}"
+        self._note(note)
+
+    def _note(self, text: str) -> None:
+        self.markers_note.setText(text)
+        self.markers_note.setVisible(bool(text))
 
     def _markers_chosen(self) -> None:
         on = [i for i in range(self.markers.count())
@@ -137,11 +207,53 @@ class ControlPanel(QWidget):
         self.s.set_spread(self.spread.currentText(), round(self.floor.value(), 2))
 
     def _clustering_chosen(self, name: str) -> None:
-        if name and name != self.s.clustering.name:
-            self.s.set_clustering(name)
+        if not name or name == self.s.clustering.name:
+            return
+        if self.s.edited and not self.confirm(
+                f"Copy {name} instead of {self.s.clustering.name}? The {len(self.s.history)} edits are dropped."):
+            self.clustering.blockSignals(True)
+            self.clustering.setCurrentText(self.s.clustering.name)
+            self.clustering.blockSignals(False)
+            return
+        self.s.set_clustering(name)
+
+    def confirm(self, text: str) -> bool:
+        """Asks the user; tests replace it."""
+        answer = QMessageBox.question(self, "Refine clusters", text)
+        return answer == QMessageBox.StandardButton.Yes
+
+    # ---- edits (the buttons, and the Edit menu of the window)
+    def merge(self) -> None:
+        if self.s.can_merge():
+            self.s.merge()
+
+    def new_cluster(self) -> None:
+        if self.s.can_change_cells():
+            self.s.new_cluster()
+
+    def unassign(self) -> None:
+        if self.s.can_change_cells():
+            self.s.unassign()
+
+    def undo(self) -> None:
+        if self.s.can_undo():
+            self.s.undo()
+
+    def edits_state(self) -> None:
+        s = self.s
+        self.merge_button.setEnabled(s.can_merge())
+        self.new_button.setEnabled(s.can_change_cells())
+        self.unassign_button.setEnabled(s.can_change_cells())
+        self.undo_button.setEnabled(s.can_undo())
+        if self.history.count() != len(s.history) or (
+                s.history and self.history.item(self.history.count() - 1).text() != s.history[-1]):
+            self.history.clear()
+            self.history.addItems(s.history)
+            self.history.scrollToBottom()
 
     def on_change(self, what: str) -> None:
         if what in (SELECTION, CLUSTERING):
+            self.edits_state()
             s = self.s
             self.mode.setText(f"<b>Mode: {s.mode}</b>")
             if s.mode == "cells":

@@ -8,7 +8,9 @@ top is a fair draw. With a selection, the other cells are drawn first in grey an
 Gates: with the Gate button on, clicks add the vertices of a polygon; a double-click, or a click on the first
 vertex, closes it and selects its cells (combined with the selection as the control panel says: replace, add,
 remove, intersect); a right-click cancels. On a density view, a threshold keeps only the cells of the pixels
-at least that dense. The polygon stays drawn while the selection it made still holds."""
+at least that dense. The polygon stays drawn while the selection it made still holds. While it is the last gate
+and the selection has not changed since, it can be edited (its vertices are drawn as squares): drag a vertex, or
+Shift+drag inside it to move it all; on release its cells are combined again with the selection it found."""
 from __future__ import annotations
 
 import numpy as np
@@ -18,7 +20,8 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QSpinBox, QToolButton, QVBoxLayout, QWidget,
                                QWidgetAction)
 
-from ..model.raster import dilate, in_polygon, raster, span
+from ..model.pca import best_axes
+from ..model.raster import dilate, in_polygon, limits, raster, span
 from ..model.session import CLUSTERING, SELECTION, Session
 from .common import BACKGROUND, DIM, Hub, ctrl, plot_widget, small_combo
 
@@ -36,7 +39,7 @@ class CellPlot(QWidget):
     (indices, in the drawing order) and their coordinates."""
     TIP = ("Click: select the cluster of a cell (Ctrl: add or remove). Drag: move. Wheel: zoom. "
            "Double-click: whole view. Gate: click the vertices, double-click or click the first vertex to close, "
-           "right-click to cancel.")
+           "right-click to cancel. The last gate: drag a vertex to move it, Shift+drag inside it to move it all.")
 
     def __init__(self, session: Session, hub: Hub, lut: np.ndarray):
         super().__init__()
@@ -75,6 +78,14 @@ class CellPlot(QWidget):
             self.vb.addItem(item)
         self.gate_poly: list[tuple[float, float]] | None = None  # the last gate applied, while it holds
         self.gate_epoch: int | None = None
+        self.gate_token: int | None = None     # Session.gate_token() when this plot made the last gate
+        self.handles = pg.ScatterPlotItem(symbol="s", size=8, pen=GATE_PEN, brush=pg.mkBrush(255, 255, 255))
+        self.handles.setZValue(21)
+        self.handles.setVisible(False)
+        self.vb.addItem(self.handles)
+        self._edit = None                      # gate being edited: ("vertex", k) or ("move", start, polygon)
+        self._pan = self.vb.mouseDragEvent     # drags edit the gate when they start on it, else pan
+        self.vb.mouseDragEvent = self._drag
         self.threshold = 0.0                                     # density gate, fraction of the colour scale
 
         self.cells = np.empty(0, np.int32)
@@ -254,6 +265,11 @@ class CellPlot(QWidget):
         if self.poly and self.vb.sceneBoundingRect().contains(pos):
             p = self.vb.mapSceneToView(pos)
             self._show_rubber(self.poly + [(p.x(), p.y())])
+        elif self.poly is None and self._edit is None:
+            if self.editable() and self.vertex_at(pos) is not None:
+                self.vb.setCursor(Qt.CursorShape.SizeAllCursor)
+            else:
+                self.vb.unsetCursor()
 
     def _show_rubber(self, pts) -> None:
         xs, ys = zip(*pts)
@@ -286,23 +302,82 @@ class CellPlot(QWidget):
 
     def apply_gate(self, poly) -> None:
         cells = self.gate_cells(poly)
-        self.gate_epoch = None                 # this plot's previous polygon gives way to the new one
+        self.gate_epoch = self.gate_token = None   # this plot's previous polygon gives way to the new one
         self.gate_poly = [tuple(p) for p in poly]
+        self._show_gate()
+        self.s.select_cells(cells)
+        self.gate_epoch = self.s.gate_epoch
+        self.gate_token = self.s.gate_token()
+        self._show_gate()
+
+    def _show_gate(self) -> None:
         xs, ys = zip(*(self.gate_poly + self.gate_poly[:1]))
         self.gate_item.setData(list(xs), list(ys))
         self.gate_item.setVisible(True)
-        self.s.select_cells(cells)
-        self.gate_epoch = self.s.gate_epoch
+        self.handles.setData([p[0] for p in self.gate_poly], [p[1] for p in self.gate_poly])
+        self.handles.setVisible(self.editable())
 
     def drop_gate(self) -> None:
         """Remove the polygon (the selection stays)."""
-        self.gate_poly, self.gate_epoch = None, None
+        self.gate_poly, self.gate_epoch, self.gate_token, self._edit = None, None, None, None
         self.gate_item.setVisible(False)
+        self.handles.setVisible(False)
 
     def _gate_check(self, what: str) -> None:
-        if what == SELECTION and self.gate_epoch is not None and self.gate_epoch != self.s.gate_epoch:
+        if what != SELECTION:
+            return
+        if self.gate_epoch is not None and self.gate_epoch != self.s.gate_epoch:
             self.drop_gate()
             self.gate_removed()
+        elif self.gate_poly is not None:
+            self.handles.setVisible(self.editable())
+
+    # ---- editing the last gate: drag a vertex, or Shift+drag inside the polygon to move it all
+    def editable(self) -> bool:
+        """The polygon of this plot made the selection as it is (the last gate, nothing changed since)."""
+        return (self.gate_poly is not None and self.poly is None and self.gate_token is not None
+                and self.gate_token == self.s.gate_token())
+
+    def vertex_at(self, scene_pos) -> int | None:
+        for k, (x, y) in enumerate(self.gate_poly or []):
+            if (self.vb.mapViewToScene(pg.Point(x, y)) - scene_pos).manhattanLength() <= CLOSE_PIXELS:
+                return k
+        return None
+
+    def _drag(self, ev, axis=None) -> None:
+        if ev.isStart() and ev.button() == Qt.MouseButton.LeftButton and self.editable():
+            down = ev.buttonDownScenePos()
+            k = self.vertex_at(down)
+            if k is not None:
+                self._edit = ("vertex", k)
+            elif ev.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                p = self.vb.mapSceneToView(down)
+                if len(in_polygon(np.array([p.x()]), np.array([p.y()]), self.gate_poly)):
+                    self._edit = ("move", (p.x(), p.y()), list(self.gate_poly))
+        if self._edit is None:
+            self._pan(ev, axis=axis)
+            return
+        ev.accept()
+        p = self.vb.mapSceneToView(ev.scenePos())
+        self.move_gate(self._edit, p.x(), p.y())
+        if ev.isFinish():
+            self._edit = None
+            self.regate()
+
+    def move_gate(self, edit, x: float, y: float) -> None:
+        """Move a vertex to (x, y), or the whole polygon by the distance from its start point to (x, y)."""
+        if edit[0] == "vertex":
+            self.gate_poly[edit[1]] = (float(x), float(y))
+        else:
+            (x0, y0), poly = edit[1], edit[2]
+            self.gate_poly = [(px + x - x0, py + y - y0) for px, py in poly]
+        self._show_gate()
+
+    def regate(self) -> None:
+        """The polygon was edited: its cells replace those of the gate in the selection."""
+        if self.s.reselect_cells(self.gate_token, self.gate_cells(self.gate_poly)):
+            self.gate_token = self.s.gate_token()
+        self._show_gate()
 
     # hooks for subclasses
     def gate_started(self) -> None:
@@ -351,6 +426,11 @@ class Plot2D(CellPlot):
         self.cy.currentIndexChanged.connect(self.set_axes)
         self.set_axes()
 
+    def whole_view(self) -> None:
+        """From the smallest to the largest value, with a margin of 5% of the range on each side."""
+        self.vb.setRange(xRange=limits(self.px), yRange=limits(self.py), padding=0)
+        self.redraw_timer.start()
+
     def set_colour(self, name: str) -> None:
         self.colour_actions[name].setChecked(True)
 
@@ -383,7 +463,39 @@ class Plot2D(CellPlot):
         if what in (CLUSTERING, SELECTION):
             self.redraw_timer.start()
 
-    def set_axes(self, *args) -> None:
+    def follow_pca(self, pca) -> None:
+        """Add the option 'Axes from the PCA' (on): after each fit of the PCA, X is the marker most correlated
+        with PC1 and Y another one most correlated with PC2. Choosing an axis by hand turns it off."""
+        self.pca = pca
+        self.pca_axes = QAction("Axes from the PCA", self, checkable=True)
+        self.pca_axes.setToolTip("X: the marker most correlated with PC1; Y: the marker most correlated with PC2 "
+                                 "(another one), updated with the PCA")
+        self.menu.insertAction(self.menu.actions()[0], self.pca_axes)
+        self.menu.insertSeparator(self.menu.actions()[1])
+        self.pca_axes.setChecked(True)
+        self.pca_axes.toggled.connect(lambda on: on and self.axes_from_pca())
+        pca.refitted.connect(self.axes_from_pca)
+        self.axes_from_pca()
+
+    def axes_from_pca(self) -> None:
+        if not self.pca_axes.isChecked() or self.pca.fitted is None:
+            return
+        best = best_axes(self.pca.fitted)
+        if best is None:
+            return
+        names = self.s.inputs.names
+        x, y = names[best[0]], names[best[1]]
+        if (x, y) == (self.cx.currentText(), self.cy.currentText()):
+            return
+        for cb, value in ((self.cx, x), (self.cy, y)):
+            cb.blockSignals(True)
+            cb.setCurrentText(value)
+            cb.blockSignals(False)
+        self.set_axes(auto=True)
+
+    def set_axes(self, *args, auto: bool = False) -> None:
+        if not auto and getattr(self, "pca_axes", None) is not None:
+            self.pca_axes.setChecked(False)    # chosen by hand
         ax, ay = self.cx.currentText(), self.cy.currentText()
         (a, i), (b, j) = self.sources[ax], self.sources[ay]
         self.xs, self.ys = a[i], b[j]

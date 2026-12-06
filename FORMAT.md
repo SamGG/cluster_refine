@@ -60,5 +60,24 @@ same coding as the inputs), then the JSON file:
 - `source`: the clustering the codes started from.
 - `history`: the edits, in order, as text for a report.
 - `settings`: the choices of the session (markers in use, spread definition and its floor, ...); informative.
+  With an autosave, `autosave` is its folder: the caller removes it once the result is used.
 
 `cluster_refine.read_result()` reads it back, with the codes as an array.
+
+## Autosave
+
+A folder (given by `--autosave` or `browse(autosave=...)`) holding the working copy, rewritten after the edits:
+`autosave.i16` (int16, `n` codes) first, then `autosave.json`, both atomically:
+
+```json
+{
+  "format": 1, "saved_at": "2026-12-06T12:00:00Z", "n_cells": 2000000, "codes_file": "autosave.i16",
+  "source": "FlowSOM", "source_digest": "<sha1 of the int16 codes of the source>",
+  "markers": ["CD3", "CD4"], "labels": {"1": "T cells"}, "history": ["merged clusters 3, 7 into 3"],
+  "next_code": 101
+}
+```
+
+It is offered for resuming only to a session with the same number of cells, the same marker names and a source
+clustering of that name with the same codes. `next_code` is the number of the next new cluster. It is removed
+when all the edits are undone; `cluster_refine.read_autosave()` and `remove_autosave()` read and remove it.

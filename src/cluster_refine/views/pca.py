@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QPointF, Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem,
                                QSizePolicy, QToolButton, QVBoxLayout)
 
@@ -51,6 +51,7 @@ def vectors(f: Fit, px: np.ndarray, py: np.ndarray, names: list[str]) -> list[tu
 
 class PcaView(CellPlot):
     TIP = CellPlot.TIP + " Axes fitted on a balanced sample, each marker divided by its IQR_marker."
+    refitted = Signal()                       # new axes (self.fitted)
 
     def __init__(self, session: Session, hub: Hub, lut: np.ndarray):
         super().__init__(session, hub, lut)
@@ -184,6 +185,8 @@ class PcaView(CellPlot):
         self.set_points(cells, px, py, whole=bool(refit))
         self.draw_vectors()
         self._show_state()
+        if refit:
+            self.refitted.emit()
 
     # ---- marker vectors
     def draw_vectors(self) -> None:

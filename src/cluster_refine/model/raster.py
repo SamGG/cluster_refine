@@ -94,3 +94,15 @@ def span(v: np.ndarray, most: int = 200_000) -> tuple[float, float]:
         return (0.0, 1.0)
     lo, hi = np.percentile(s, [0.1, 99.9])
     return (float(lo), float(hi)) if hi > lo else (float(lo) - 0.5, float(hi) + 0.5)
+
+
+def limits(v: np.ndarray, margin: float = 0.05) -> tuple[float, float]:
+    """Minimum and maximum of the finite values, widened by `margin` of their range on each side."""
+    v = v[np.isfinite(v)]
+    if not len(v):
+        return (0.0, 1.0)
+    lo, hi = v.min(), v.max()
+    if hi <= lo:
+        return (float(lo) - 0.5, float(hi) + 0.5)
+    pad = (hi - lo) * margin
+    return (float(lo - pad), float(hi + pad))
