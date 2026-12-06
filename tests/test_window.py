@@ -3,13 +3,15 @@ import sys
 
 import numpy as np
 import pytest
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QDockWidget
 
 from cluster_refine import browse, read_inputs, read_result
 from cluster_refine.__main__ import main
+from cluster_refine.model.pca import Fit, top_markers
 from cluster_refine.model.session import Session
 from cluster_refine.views.common import DIM
+from cluster_refine.views.pca import vectors
 from cluster_refine.views.window import RefineWindow
 
 
@@ -154,6 +156,58 @@ def test_pca_follows_the_selection_or_stops(window, qapp):
     pca.set_markers(None)
     settle(qapp)
     assert pca.fitted is None and pca.state.text() == "no marker" and len(pca.cells) == 0
+
+
+def test_enlarged_dots(window, qapp):
+    plot = window.plots[0]
+    settle(qapp)
+    small = int((plot.shown >= 0).sum())
+    assert plot.enlarge.text() == "Enlarge dots" and not plot.enlarge.isChecked()
+    plot.enlarge.setChecked(True)
+    settle(qapp)
+    assert (plot.shown >= 0).sum() > 2 * small
+    x0, x1, y0, y1, w, h = plot.key
+    owner = plot.owner.reshape(h, w)
+    iy, ix = np.argwhere(owner >= 0)[0]
+    for dy, dx in ((0, 1), (1, 0), (-1, 0), (0, -1)):           # a pixel next to a dot belongs to a dot
+        y, x = iy + dy, ix + dx
+        if 0 <= y < h and 0 <= x < w:
+            c = plot.cluster_at(x0 + (x + 0.5) * (x1 - x0) / w, y0 + (y + 0.5) * (y1 - y0) / h)
+            assert c is not None
+    window.pca.enlarge.setChecked(True)                           # the PCA has the same menu
+    settle(qapp)
+    assert window.pca.menu.actions()[0] is window.pca.enlarge
+
+
+def test_pca_marker_vectors(window, qapp):
+    pca = window.pca
+    settle(qapp)
+    names = [n for n, x, y in pca.vectors]
+    assert 2 <= len(names) <= 4 and len(pca.vector_items) == 3 * len(names)
+    top = [window.s.inputs.names[j] for j in top_markers(pca.fitted)]
+    assert len(names) == len(top) and sorted(m for n in names if n for m in n.split(", ")) == sorted(top)   # every marker labelled once
+    longest = max(np.hypot(x, y) for n, x, y in pca.vectors)
+    (x0, x1), (y0, y1) = pca.vb.viewRange()
+    assert longest < max(x1 - x0, y1 - y0)
+    # the arrow head points away from the centre on the screen
+    name, x, y = pca.vectors[0]
+    head = pca.vector_items[1]
+    origin, tip = pca.vb.mapViewToScene(QPointF(0, 0)), pca.vb.mapViewToScene(QPointF(x, y))
+    angle = np.degrees(np.arctan2(-(tip.y() - origin.y()), -(tip.x() - origin.x())))
+    assert abs(head.opts["angle"] - angle) < 1e-6
+    pca.show_vectors.setChecked(False)
+    assert pca.vector_items == []
+    pca.show_vectors.setChecked(True)
+    assert len(pca.vector_items) == 3 * len(names)
+
+
+def test_vectors_with_the_same_tip_share_a_label():
+    f = Fit(markers=np.array([0, 1, 2]), center=np.zeros(3), scale=np.ones(3),
+            axes=np.array([[0.8, 0.0], [0.0, 0.7], [0.02, 0.69]]), variance=np.array([0.5, 0.3]), cells=10)
+    px = np.linspace(-5, 5, 100).astype(np.float32)          # extent about 10 on both axes
+    got = vectors(f, px, px, ["A", "B", "C"])
+    assert [g[0] for g in got] == ["A", "C, B", ""]          # axis 1: A, C (0.02); axis 2: B
+    assert np.hypot(got[0][1], got[0][2]) == pytest.approx(0.4 * np.ptp(np.percentile(px, [0.1, 99.9])))
 
 
 def test_spread_from_the_controls(window, qapp):

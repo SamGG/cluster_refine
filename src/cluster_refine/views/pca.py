@@ -5,15 +5,46 @@ axes stay, and the cells of the clusters selected since then are projected on th
 the other views, or its own subset."""
 from __future__ import annotations
 
+import math
+
 import numpy as np
-from PySide6.QtCore import Qt, QTimer
+import pyqtgraph as pg
+from PySide6.QtCore import QPointF, Qt, QTimer
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QLabel, QListWidget, QListWidgetItem,
                                QSizePolicy, QToolButton, QVBoxLayout)
 
-from ..model.pca import balanced, cap_for, fit, project
+from ..model.pca import Fit, balanced, cap_for, fit, project, top_markers
 from ..model.session import CLUSTERING, MARKERS, SELECTION, SPREAD, Session
 from .common import Hub
 from .plot2d import CellPlot
+
+PER_AXIS = 2                       # marker vectors per axis
+VECTOR_SPAN = 0.4                  # the longest vector, as a fraction of the extent of the cells
+VECTOR_COLOUR = (20, 20, 20)
+SAME_TIP = 0.1                     # tips closer than this fraction of the longest vector share a label
+
+
+def vectors(f: Fit, px: np.ndarray, py: np.ndarray, names: list[str]) -> list[tuple[str, float, float]]:
+    """(label, x, y) of the arrows: the loadings of the top markers on the two axes, scaled so that the
+    longest one spans VECTOR_SPAN of the extent of the cells (0.1-99.9 %). Arrows whose tips nearly meet
+    share one label ("M06, M10", on the first; the others get "")."""
+    top = top_markers(f, PER_AXIS)
+    if not top or not len(px):
+        return []
+    load = f.loadings(len(names))[top]
+    longest = float(np.hypot(load[:, 0], load[:, 1]).max()) or 1.0
+    ext = [np.subtract(*np.percentile(v[np.isfinite(v)], [99.9, 0.1])) if np.isfinite(v).any() else 1.0
+           for v in (px, py)]
+    k = VECTOR_SPAN * float(min(ext) or 1.0) / longest
+    out = [[names[j], float(a * k), float(b * k)] for j, (a, b) in zip(top, load)]
+    near = SAME_TIP * longest * k
+    for i in range(1, len(out)):
+        for head in out[:i]:
+            if head[0] and math.hypot(head[1] - out[i][1], head[2] - out[i][2]) < near:
+                head[0] += ", " + out[i][0]
+                out[i][0] = ""
+                break
+    return [tuple(v) for v in out]
 
 
 class PcaView(CellPlot):
@@ -30,14 +61,22 @@ class PcaView(CellPlot):
                                "Stopped: the axes stay")
         self.follow.toggled.connect(self._follow_toggled)
         self.bar.addWidget(self.follow)
-        self.markers_button = QToolButton()
-        self.markers_button.setText("Markers...")
-        self.markers_button.setToolTip("Markers of the PCA: those of the other views, or a subset")
-        self.markers_button.clicked.connect(self.choose_markers)
-        self.bar.addWidget(self.markers_button)
         self.state = QLabel()
         self.state.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)   # never widens the dock
         self.bar.addWidget(self.state, 1)
+        self.show_vectors = self.menu.addAction("Marker vectors")
+        self.show_vectors.setCheckable(True)
+        self.show_vectors.setChecked(True)
+        self.show_vectors.setToolTip(f"The {PER_AXIS} markers that weigh most on each axis, as arrows")
+        self.show_vectors.toggled.connect(lambda *a: self.draw_vectors())
+        self.menu.addSeparator()
+        self.markers_action = self.menu.addAction("Markers...", self.choose_markers)
+        self.markers_action.setToolTip("Markers of the PCA: those of the other views, or a subset")
+        self.add_options()
+        self.vectors: list[tuple[str, float, float]] = []      # marker, tip x, tip y
+        self.vector_items: list = []
+        self.vb.sigRangeChanged.connect(lambda *a: self.orient_vectors())
+        self.vb.sigResized.connect(lambda *a: self.orient_vectors())
         self.timer = QTimer(self, singleShot=True, interval=0)
         self.timer.timeout.connect(self.update_pca)
         hub.changed.connect(self.on_change)
@@ -81,14 +120,51 @@ class PcaView(CellPlot):
                 self.fitted = new
         if self.fitted is None:
             self.set_points(np.empty(0, np.int32), np.empty(0, np.float32), np.empty(0, np.float32), whole=False)
+            self.vectors = []
+            self.draw_vectors()
             self._show_state()
             return
         px, py = project(s.inputs.x, cells, self.fitted)
         v = self.fitted.variance * 100
         self.pw.setLabel("bottom", f"PC1 ({v[0]:.0f}%)")
         self.pw.setLabel("left", f"PC2 ({v[1]:.0f}%)")
+        if refit or not self.vectors:
+            self.vectors = vectors(self.fitted, px, py, s.inputs.names)
         self.set_points(cells, px, py, whole=bool(refit))
+        self.draw_vectors()
         self._show_state()
+
+    # ---- marker vectors
+    def draw_vectors(self) -> None:
+        for item in self.vector_items:
+            self.vb.removeItem(item)
+        self.vector_items = []
+        if not self.show_vectors.isChecked():
+            return
+        pen = pg.mkPen(VECTOR_COLOUR, width=1.5)
+        for name, x, y in self.vectors:
+            line = pg.PlotCurveItem([0, x], [0, y], pen=pen)
+            head = pg.ArrowItem(pos=(x, y), headLen=9, tipAngle=35, brush=VECTOR_COLOUR, pen=None)
+            text = pg.TextItem(name, color=VECTOR_COLOUR, fill=pg.mkBrush(255, 255, 255, 200))
+            text.setVisible(bool(name))
+            text.setPos(x, y)
+            for item in (line, head, text):
+                item.setZValue(10)
+                self.vb.addItem(item)
+            self.vector_items += [line, head, text]
+        self.orient_vectors()
+
+    def orient_vectors(self) -> None:
+        """Arrow heads and labels point away from the centre on the screen (the axes have different scales)."""
+        if not self.vector_items:
+            return
+        origin = self.vb.mapViewToScene(QPointF(0, 0))
+        for i, (name, x, y) in enumerate(self.vectors):
+            tip = self.vb.mapViewToScene(QPointF(x, y))
+            dx, dy = tip.x() - origin.x(), tip.y() - origin.y()       # scene: y goes down
+            norm = math.hypot(dx, dy) or 1.0
+            self.vector_items[3 * i + 1].setStyle(angle=math.degrees(math.atan2(-dy, -dx)))
+            self.vector_items[3 * i + 2].setAnchor((0.5 - 0.6 * dx / norm, 0.5 - 0.6 * dy / norm))
 
     def _show_state(self) -> None:
         if self.fitted is None:

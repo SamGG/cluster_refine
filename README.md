@@ -39,6 +39,8 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
   right (its Panel menu, or the View menu).
 - Click a cluster in any view to select it, Ctrl+click to add or remove one. In a 2D plot: drag to move,
   wheel to zoom, double-click for the whole view.
+- The "..." menu of a 2D plot or of the PCA: Enlarge dots (each cell drawn 3 times wider). In the PCA, also
+  Marker vectors (on by default) and Markers... (its own markers).
 
 ## Statistics
 
@@ -53,6 +55,8 @@ result = cr.browse("in")                         # {"status": "applied", "codes"
 - PCA of the cells of the selected clusters (all clusters when none is selected): fitted on a balanced sample
   (at most 5,000 cells per cluster, 100,000 in all), each marker divided by its IQR_marker; it follows the
   selection or is stopped (its axes stay), and uses the markers of the other views or its own.
+  The 2 markers with the largest absolute loading on each axis are drawn as arrows from the centre (their
+  loadings on the two axes; the longest arrow spans 40% of the cells); arrows that nearly meet share a label.
 
 ## Status
 

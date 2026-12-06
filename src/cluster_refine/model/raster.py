@@ -20,6 +20,23 @@ def raster(xs: np.ndarray, ys: np.ndarray, rect, w: int, h: int) -> tuple[np.nda
     return owner, pix
 
 
+def dilate(img: np.ndarray, r: int = 1) -> np.ndarray:
+    """Every pixel takes the largest value of its (2r+1) x (2r+1) neighbourhood (a new array).
+
+    On an owner image (cell index in the drawing order, -1 for none) each cell becomes a square of side 2r+1,
+    and the cell drawn last still wins where squares overlap."""
+    h, w = img.shape
+    out = img.copy()
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            if dy == 0 and dx == 0:
+                continue
+            dst = out[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)]
+            src = img[max(-dy, 0):h + min(-dy, 0), max(-dx, 0):w + min(-dx, 0)]
+            np.maximum(dst, src, out=dst)
+    return out
+
+
 def in_polygon(xs: np.ndarray, ys: np.ndarray, poly) -> np.ndarray:
     """Indices of the cells inside the polygon (even-odd rule); the bounding box is tested first."""
     poly = np.asarray(poly, np.float64)

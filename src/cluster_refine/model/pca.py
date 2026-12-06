@@ -77,6 +77,18 @@ def fit(x: np.ndarray, cells: np.ndarray, markers, scale: np.ndarray, previous: 
     return f
 
 
+def top_markers(f: Fit, per_axis: int = 2) -> list[int]:
+    """Markers with the largest absolute loading on each axis (per_axis each; a marker shared by both axes
+    appears once), in the order axis 1 then axis 2."""
+    out: list[int] = []
+    for k in range(2):
+        if not np.abs(f.axes[:, k]).any():
+            continue
+        best = np.argsort(-np.abs(f.axes[:, k]), kind="stable")[:per_axis]
+        out += [int(f.markers[i]) for i in best if int(f.markers[i]) not in out]
+    return out
+
+
 def align(new: Fit, old: Fit, p: int) -> None:
     """Flip the axes of new that point away from those of old."""
     a, b = new.loadings(p), old.loadings(p)

@@ -3,7 +3,7 @@ import pytest
 
 from cluster_refine import read_inputs
 from cluster_refine.model.compare import compare, iqr_marker, marker_order, spread
-from cluster_refine.model.pca import align, balanced, cap_for, fit, project
+from cluster_refine.model.pca import Fit, align, balanced, cap_for, fit, project, top_markers
 from cluster_refine.model.session import SELECTION, SPREAD, Session
 from cluster_refine.model.stats import NB, Stats, bin_markers
 
@@ -139,6 +139,15 @@ def test_projection_of_few_or_many_cells_agree():
     np.testing.assert_allclose(py[:50], qy, atol=1e-5)
     xs = (x[[0, 2, 3]][:, many].T - f.center) / f.scale @ f.axes
     np.testing.assert_allclose(np.c_[px, py], xs, atol=1e-5)
+
+
+def test_top_markers_of_each_axis():
+    f = Fit(markers=np.array([3, 5, 8, 9]), center=np.zeros(4), scale=np.ones(4),
+            axes=np.array([[0.1, 0.7], [-0.8, 0.1], [0.5, -0.6], [0.3, 0.2]]), variance=np.array([0.5, 0.3]), cells=10)
+    assert top_markers(f) == [5, 8, 3]              # axis 1: 5, 8; axis 2: 3 (0.7), 8 already there
+    assert top_markers(f, 1) == [5, 3]
+    f.axes[:, 1] = 0                                # a single marker: no second axis
+    assert top_markers(f) == [5, 8]
 
 
 def test_a_new_fit_keeps_the_direction_of_the_previous_axes():

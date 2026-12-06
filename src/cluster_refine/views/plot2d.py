@@ -5,18 +5,20 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QRectF, Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QVBoxLayout, QWidget
 
-from ..model.raster import raster
+from ..model.raster import dilate, raster
 from ..model.session import CLUSTERING, SELECTION, Session
 from .common import BACKGROUND, DIM, Hub, ctrl, plot_widget, small_combo
 
 COLOURS = ("cluster", "density")
+BIG = 1             # enlarged dots: 1 pixel more on each side, 3 times the width
 
 
 class CellPlot(QWidget):
-    """Subclasses fill self.bar (a row of controls above the plot) and call set_points(cells, px, py):
-    the cells (indices, in the drawing order) and their coordinates."""
+    """Subclasses fill self.bar (a row of controls above the plot), end it with add_options() (the menu of the
+    plot, self.menu, where they may add items) and call set_points(cells, px, py): the cells (indices, in the
+    drawing order) and their coordinates."""
     TIP = ("Click: select the cluster of a cell (Ctrl: add or remove). Drag: move. Wheel: zoom. "
            "Double-click: whole view.")
 
@@ -36,17 +38,33 @@ class CellPlot(QWidget):
         self.vb.addItem(self.img)
         lay.addWidget(self.pw)
 
+        self.menu = QMenu(self)
+        self.enlarge = self.menu.addAction("Enlarge dots")
+        self.enlarge.setCheckable(True)
+        self.enlarge.setToolTip("Draw every cell 3 times bigger")
+        self.enlarge.toggled.connect(lambda *a: self.redraw_timer.start())
+
         self.cells = np.empty(0, np.int32)
         self.px = self.py = np.empty(0, np.float32)
         self.key = None                        # view for which owner was computed
         self.owner = self.pix = None
+        self.shown = None                      # owner as drawn (enlarged dots cover their neighbours)
         self.size = (0, 0)
         self.redraw_timer = QTimer(self, singleShot=True, interval=0)
         self.redraw_timer.timeout.connect(self.redraw)
         self.range_timer = QTimer(self, singleShot=True, interval=30)
         self.range_timer.timeout.connect(self.redraw)
         self.vb.sigRangeChanged.connect(lambda *a: self.range_timer.start())
+        self.vb.sigResized.connect(lambda *a: self.range_timer.start())     # same range, more or fewer pixels
         self.pw.scene().sigMouseClicked.connect(self.clicked)
+
+    def add_options(self) -> None:
+        button = QToolButton()
+        button.setText("...")
+        button.setToolTip("Options of this plot")
+        button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        button.setMenu(self.menu)
+        self.bar.addWidget(button)
 
     def colour(self) -> str:
         return "cluster"
@@ -77,13 +95,17 @@ class CellPlot(QWidget):
         if key != self.key:                    # positions changed: which cell is in which pixel
             self.owner, self.pix = raster(self.px, self.py, (x0, y0, x1, y1), w, h)
             self.key, self.size = key, (w, h)
-        owner = self.owner
+        big = self.enlarge.isChecked()
+        owner = dilate(self.owner.reshape(h, w), BIG).ravel() if big else self.owner
+        self.shown = owner
         drawn = owner >= 0
         rgba = np.empty((w * h, 4), np.uint8)
         rgba[:] = BACKGROUND
         if self.colour() == "density":
             v = np.log1p(np.bincount(self.pix, minlength=w * h).astype(np.float32))
             v /= max(float(v.max()), 1.0)
+            if big:
+                v = dilate(v.reshape(h, w), BIG).ravel()
             lut = pg.colormap.get("inferno").getLookupTable(nPts=256, alpha=True)
             rgba[drawn] = lut[(v[drawn] * 255).astype(np.int32)]
         else:
@@ -103,8 +125,9 @@ class CellPlot(QWidget):
             return None
         x0, x1, y0, y1, w, h = self.key
         ix, iy = int((x - x0) / (x1 - x0) * w), int((y - y0) / (y1 - y0) * h)
-        if 0 <= ix < w and 0 <= iy < h and self.owner[iy * w + ix] >= 0:
-            return int(self.s.codes[self.cells[self.owner[iy * w + ix]]])
+        owner = self.owner if self.shown is None else self.shown
+        if 0 <= ix < w and 0 <= iy < h and owner[iy * w + ix] >= 0:
+            return int(self.s.codes[self.cells[owner[iy * w + ix]]])
         return None
 
     def clicked(self, ev) -> None:
@@ -140,6 +163,7 @@ class Plot2D(CellPlot):
         self.cx.setToolTip("Horizontal axis")
         self.cy.setToolTip("Vertical axis")
         self.cc.setToolTip("Colour of the cells")
+        self.add_options()
         hub.changed.connect(self.on_change)
         self.cx.currentIndexChanged.connect(self.set_axes)
         self.cy.currentIndexChanged.connect(self.set_axes)

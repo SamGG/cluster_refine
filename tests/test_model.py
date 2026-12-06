@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from cluster_refine import read_inputs
-from cluster_refine.model.raster import in_polygon, raster
+from cluster_refine.model.raster import dilate, in_polygon, raster
 from cluster_refine.model.session import CLUSTERING, MARKERS, SELECTION, Session
 from cluster_refine.model.stats import NB, Stats, bin_markers
 
@@ -57,6 +57,20 @@ def test_raster_last_cell_wins_and_outside_is_empty():
     owner, pix = raster(xs, ys, (0, 0, 4, 2), 4, 2)
     assert owner.reshape(2, 4).tolist() == [[1, -1, -1, -1], [-1, -1, -1, 2]]
     assert pix.tolist() == [0, 0, 7]
+
+
+def test_dilate_makes_squares_and_the_last_cell_wins():
+    owner = np.full((5, 6), -1)
+    owner[1, 1], owner[2, 2], owner[4, 5] = 7, 3, 0
+    got = dilate(owner)
+    assert got.tolist() == [
+        [7, 7, 7, -1, -1, -1],
+        [7, 7, 7, 3, -1, -1],
+        [7, 7, 7, 3, -1, -1],
+        [-1, 3, 3, 3, 0, 0],
+        [-1, -1, -1, -1, 0, 0]]
+    assert owner[0, 0] == -1                       # the input is not changed
+    np.testing.assert_array_equal(dilate(np.zeros((1, 1))), [[0]])
 
 
 def test_polygon_gate_against_geometry():
