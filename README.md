@@ -125,6 +125,7 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 M2: spread, comparison of the selected clusters, PCA. M3: cell mode, gates, density gate.
 M4: editing (merge, new cluster, unassign, undo), autosave and resume, confusion matrix.
 M5: minimum spanning tree, parallel coordinates and violins with boxes.
+0.2.0: M2-M5, then marker order, row orders, colours along the tree and view options.
 
 ## Development
 
