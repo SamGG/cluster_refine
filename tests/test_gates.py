@@ -96,7 +96,7 @@ def draw_gate(plot, poly, qapp):
 
 
 def test_a_gate_selects_the_cells_inside_against_brute_force(window, qapp):
-    plot, s = window.plots[0], window.s
+    plot, s = window.plots[1], window.s                 # two markers (the UMAP is in plot 1)
     cx, cy = float(np.median(plot.px)), float(np.median(plot.py))
     poly = star(cx, cy, 1.5, 0.6)
     assert len(poly) == 10
@@ -108,7 +108,7 @@ def test_a_gate_selects_the_cells_inside_against_brute_force(window, qapp):
     assert "Mode: cells" in window.control.mode.text() and f"{len(want):,} cells" in window.control.selection.text()
     # sizes: the selected fraction of each cluster
     frac = window.sizes.fraction
-    rows = s.present
+    rows = s.rows()                                        # the order of the sizes
     np.testing.assert_allclose(frac, np.bincount(s.codes[list(want)], minlength=len(s.counts))[rows] / s.counts[rows])
     # a second gate on another plot that adds keeps the first polygon; a click on a cluster removes both
     other = window.plots[3]

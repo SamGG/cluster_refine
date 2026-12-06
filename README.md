@@ -65,6 +65,17 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
   vertices as squares: drag a vertex, or Shift+drag inside the polygon to move it all; on release its cells are
   combined again, the same way, with the selection it found. In a 2D plot: drag to move, wheel to zoom,
   double-click for the whole view (from the smallest to the largest value, plus 5% of the range on each side).
+- Colours: clusters next to each other on the minimum spanning tree get colours far apart (CIELAB), chosen when a
+  clustering is copied; new clusters get a colour unlike their neighbours', the others keep theirs (View >
+  Recolour the clusters: all anew, on the markers in use).
+- Order of the markers: drag a column of the median heatmap, an axis of the parallel coordinates or a marker of
+  the control panel list; every view follows. Rows of the median heatmap and bars of the cluster sizes: by
+  number, along the spanning tree (default) or by a hierarchical clustering (average linkage) of the medians.
+- At the start: the UMAP (an embedding whose name holds "umap") in the first 2D plot (row 1, column 3), the tSNE
+  (name holding "tsne", "t-sne" or "t_sne") in the second (column 4), enlarged dots, tooltips off
+  (View > Show tooltips). View > Axis lists: markers in use first (on): the axis lists of the 2D plots hold the
+  markers in use, the other markers, then the embedding axes. A 2D plot's menu: Swap the axes, Density width
+  (cells counted in a square that wide around each pixel).
 - Markers in the control panel: Copy puts the names of the markers in use on the clipboard, separated by tabs;
   Paste uses the markers named in the clipboard (separated by tabs or lines; unknown names are listed).
 - The 2D plot right of the PCA has the option "Axes from the PCA" (on): after each fit, X is the marker most
@@ -93,7 +104,7 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 ## Statistics
 
 - Median and spread of every cluster on every marker come from histograms of the markers cut into 1024 levels.
-- Spread: q25-q75 (default) or q10-q90, raised to a floor (0.5 by default, on the transformed scale).
+- Spread: q25-q75 (default), q10-q90 or q05-q95, raised to a floor (0.5 by default, on the transformed scale).
 - IQR_marker: the median of the floored spreads of the clusters, per marker, computed when a clustering is
   chosen (never from the selection). A marker whose clusters mostly have a spread below the floor is marked *.
 - Comparison of the selected clusters, four displays: (median - reference) / IQR_marker (default),

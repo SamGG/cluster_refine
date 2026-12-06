@@ -44,7 +44,8 @@ def test_grid_of_views_and_controls(window):
         ["Cluster sizes", "Confusion matrix", "PCA", "2D plot 5"]]
     assert len(window.findChildren(QDockWidget)) == 13
     assert window.dockWidgetArea(window.control_dock) == Qt.DockWidgetArea.RightDockWidgetArea   # at start
-    assert window.plots[1].cx.currentText() == "umap 1" and window.plots[2].colour() == "density"
+    assert window.plots[0].cx.currentText() == "umap 1" and window.plots[2].colour() == "density"
+    assert window.plots[1].cx.currentText() == window.s.inputs.names[0]                     # no other embedding
 
 
 def test_columns_of_views_are_even(window, qapp):
@@ -80,7 +81,7 @@ def test_selection_is_shared_by_the_views(window, qapp):
     s = window.s
     window.heatmap.select_row(0)
     settle(qapp)
-    first = int(s.present[0])
+    first = int(s.rows()[0])
     assert s.clusters == {first} and "1 clusters" in window.control.selection.text()
     plot = window.plots[1]
     rgba = plot.img.image.reshape(-1, 4)
@@ -169,8 +170,10 @@ def test_pca_follows_the_selection_or_stops(window, qapp):
 def test_enlarged_dots(window, qapp):
     plot = window.plots[0]
     settle(qapp)
+    assert plot.enlarge.text() == "Enlarge dots" and plot.enlarge.isChecked()          # on at the start
+    plot.enlarge.setChecked(False)
+    settle(qapp)
     small = int((plot.shown >= 0).sum())
-    assert plot.enlarge.text() == "Enlarge dots" and not plot.enlarge.isChecked()
     plot.enlarge.setChecked(True)
     settle(qapp)
     assert (plot.shown >= 0).sum() > 2 * small
