@@ -243,9 +243,10 @@ def write_inputs(folder, intensities, markers, clusterings, *, labels=None, embe
 # ---- result ---------------------------------------------------------------------------------------------
 
 def write_result(path, status: str, *, codes=None, source: str = "", labels=None, history=(),
-                 settings=None) -> Path:
+                 settings=None, colours=None, tree=None) -> Path:
     """Write the result: for 'applied', the codes file first, then the JSON file (both atomically), so a
-    JSON file that exists always describes complete codes."""
+    JSON file that exists always describes complete codes. Optional: `colours` (code -> "#rrggbb") and `tree`
+    (the minimum spanning tree of the clusters, see FORMAT.md)."""
     if status not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
     path = Path(path)
@@ -257,6 +258,10 @@ def write_result(path, status: str, *, codes=None, source: str = "", labels=None
         doc.update(codes_file=codes_file.name, n_cells=len(codes), source=str(source),
                    labels={str(k): str(v) for k, v in (labels or {}).items()},
                    history=[str(h) for h in history], settings=dict(settings or {}))
+        if colours is not None:
+            doc["colours"] = {str(int(k)): str(v) for k, v in colours.items()}
+        if tree is not None:
+            doc["tree"] = tree
     _atomic_json(path, doc)
     return path
 
@@ -320,4 +325,6 @@ def read_result(path) -> dict:
         doc["codes"] = _read(_file(path.parent, doc["codes_file"], "result"), "<i2", int(doc["n_cells"]),
                              "result").astype(np.int16, copy=False)
         doc["labels"] = {int(k): v for k, v in doc.get("labels", {}).items()}
+        if "colours" in doc:
+            doc["colours"] = {int(k): v for k, v in doc["colours"].items()}
     return doc

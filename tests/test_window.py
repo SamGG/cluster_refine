@@ -240,6 +240,40 @@ def test_apply_writes_the_result(window, tmp_path):
     assert not window.isVisible()
 
 
+def test_apply_returns_colours_and_tree(window, tmp_path, qapp):
+    settle(qapp)
+    s = window.s
+    window.control.apply_button.click()
+    doc = read_result(tmp_path / "result.json")
+    codes = [int(c) for c in s.present]
+    assert sorted(doc["colours"]) == [0] + codes and doc["colours"][0] == "#969696"
+    assert all(len(v) == 7 and v.startswith("#") for v in doc["colours"].values())
+    tree = doc["tree"]
+    assert [n["code"] for n in tree["nodes"]] == codes
+    assert [n["n_cells"] for n in tree["nodes"]] == [int(s.counts[c]) for c in codes]
+    assert all(n["colour"] == doc["colours"][n["code"]] for n in tree["nodes"])
+    assert len(tree["edges"]) == len(codes) - 1 and all(e["length"] > 0 for e in tree["edges"])
+    assert tree["markers"] == [s.inputs.names[j] for j in s.markers_on]
+    # the layout continues the one shown by the view
+    pos = window.tree.pos
+    if pos:
+        xy = np.array([[n["x"], n["y"]] for n in tree["nodes"]])
+        shown = np.array([pos[c] for c in codes])
+        assert np.abs(xy - shown).max() < 0.5 * np.ptp(shown)
+
+
+def test_tree_without_marker_in_use(inputs_dir):
+    s = Session(read_inputs(inputs_dir))
+    s.markers_on = []
+    tree = s.tree()
+    assert tree["edges"] == [] and tree["markers"] == []
+    assert all(n["x"] is None and n["y"] is None for n in tree["nodes"])
+    s.markers_on = [0, 1, 2]
+    tree = s.tree()
+    assert len(tree["edges"]) == len(tree["nodes"]) - 1
+    assert {e["from"] for e in tree["edges"]} | {e["to"] for e in tree["edges"]} == {n["code"] for n in tree["nodes"]}
+
+
 def test_closing_the_window_cancels(window, tmp_path):
     results = []
     window.finished.connect(results.append)

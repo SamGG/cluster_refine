@@ -53,7 +53,14 @@ same coding as the inputs), then the JSON file:
   "source": "FlowSOM",
   "labels": {"1": "T cells"},
   "history": ["merged 3+7"],
-  "settings": {"markers": ["CD3", "CD4"], "spread": "q25-q75", "spread_floor": 0.5}
+  "settings": {"markers": ["CD3", "CD4"], "spread": "q25-q75", "spread_floor": 0.5},
+  "colours": {"0": "#969696", "1": "#f20c0c", "2": "#1a8cd9"},
+  "tree": {
+    "markers": ["CD3", "CD4"], "scaling": "median / IQR_marker (q25-q75, floor 0.5)",
+    "nodes": [{"code": 1, "n_cells": 1200000, "x": -0.81, "y": 0.12, "colour": "#f20c0c"},
+              {"code": 2, "n_cells": 800000, "x": 0.81, "y": -0.12, "colour": "#1a8cd9"}],
+    "edges": [{"from": 1, "to": 2, "length": 3.27}]
+  }
 }
 ```
 
@@ -61,6 +68,14 @@ same coding as the inputs), then the JSON file:
 - `history`: the edits, in order, as text for a report.
 - `settings`: the choices of the session (markers in use, spread definition and its floor, ...); informative.
   With an autosave, `autosave` is its folder: the caller removes it once the result is used.
+- `colours` (optional; older readers ignore it, as they ignore `tree`): the colour shown for each cluster with cells
+  and for the unassigned cells (code 0), `#rrggbb`.
+- `tree` (optional): the minimum spanning tree of the clusters with cells (code 0 excluded), as the view
+  "Minimum spanning tree" draws it. It joins the cluster medians on the markers in use (`markers`), each
+  divided by its IQR_marker (`scaling`), with the shortest total Euclidean length. `nodes`: code, number of
+  cells, position (`x`, `y`, in arbitrary units: a stress layout on the number of edges between nodes, the
+  positions last shown when the view had some; `null` when no marker is in use) and colour. `edges`: the codes
+  they join and their length in the scaled space (none when no marker is in use).
 
 `cluster_refine.read_result()` reads it back, with the codes as an array.
 

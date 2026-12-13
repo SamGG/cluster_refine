@@ -317,6 +317,19 @@ class RefineWindow(QMainWindow):
             self.restoreState(self._initial_state)
 
     # ---- end
+    def colours_and_tree(self) -> dict:
+        """The colour of every cluster with cells and of the unassigned cells ("#rrggbb"), and the minimum
+        spanning tree of the clusters, laid out from the positions of the Tree view when it has some."""
+        self.recolour(full=False)                  # a cluster made by the last edit has its colour
+        codes = [0] + [int(c) for c in self.s.present]
+        colours = {c: "#{:02x}{:02x}{:02x}".format(*(int(v) for v in self.lut[c][:3])) for c in codes}
+        tree_view = getattr(self, "tree", None)
+        previous = dict(tree_view.pos) if tree_view is not None and tree_view.pos else None
+        tree = self.s.tree(previous)
+        for n in tree["nodes"]:
+            n["colour"] = colours[n["code"]]
+        return {"colours": colours, "tree": tree}
+
     def finish(self, status: str) -> None:
         if self.result is not None:
             return
@@ -326,6 +339,7 @@ class RefineWindow(QMainWindow):
             args = self.s.result()
             if self.autosave_dir:          # the caller removes it once the result is used
                 args["settings"]["autosave"] = self.autosave_dir.as_posix()
+            args.update(self.colours_and_tree())
             self.result = {"status": status, **args}
             if self.result_path:
                 write_result(self.result_path, status, **args)

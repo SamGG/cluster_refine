@@ -88,7 +88,15 @@ def test_result_applied_and_cancelled(tmp_path):
     assert doc["status"] == "applied" and doc["source"] == "ref" and doc["labels"] == {2: "T"}
     np.testing.assert_array_equal(doc["codes"], codes)
     assert doc["history"] == ["merged 1+3"] and doc["settings"] == {"markers": ["CD3"]}
+    assert "colours" not in doc and "tree" not in doc                                      # optional
     assert sorted(p.name for p in tmp_path.iterdir()) == ["result.i16", "result.json"]   # no .tmp left
+    tree = {"markers": ["CD3"], "scaling": "s", "edges": [{"from": 1, "to": 2, "length": 1.5}],
+            "nodes": [{"code": 1, "n_cells": 1, "x": 0.0, "y": 1.0, "colour": "#ff0000"},
+                      {"code": 2, "n_cells": 2, "x": 1.0, "y": 0.0, "colour": "#00ff00"}]}
+    path = write_result(tmp_path / "r2.json", "applied", codes=codes, colours={0: "#969696", 1: "#ff0000"},
+                        tree=tree)
+    doc = read_result(path)
+    assert doc["colours"] == {0: "#969696", 1: "#ff0000"} and doc["tree"] == tree
 
     path = write_result(tmp_path / "other.json", "cancelled")
     assert read_result(path) == {"format": 1, "status": "cancelled"}

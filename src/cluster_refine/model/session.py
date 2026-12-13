@@ -17,7 +17,7 @@ from ..io import MAX_CODE, Inputs, digest
 from .compare import DEFAULT_FLOOR, DEFAULT_SPREAD, SPREADS, Comparison, compare, iqr_marker, spread
 from .orders import hclust_order, tree_order
 from .stats import Stats, bin_markers
-from .tree import mst
+from .tree import layout, mst
 
 CLUSTERING, SELECTION, MARKERS, SPREAD, ROWS = "clustering", "selection", "markers", "spread", "rows"
 ROW_ORDERS = ("number", "tree", "hierarchical")              # order of the clusters in the heatmap and sizes
@@ -442,3 +442,27 @@ class Session:
                 "history": list(self.history),
                 "settings": {"markers": [self.inputs.names[i] for i in self.markers_on],
                              "spread": self.spread_name, "spread_floor": self.floor}}
+
+    def tree(self, previous: dict[int, tuple[float, float]] | None = None) -> dict:
+        """Minimum spanning tree of the clusters with cells (unassigned excluded), as the Tree view draws it:
+        medians on the markers in use, each divided by its IQR_marker; positions from `layout`, starting from
+        `previous` (code -> (x, y), e.g. the positions of the Tree view) when given. Nodes: code, n_cells, x, y
+        (None without a marker in use); edges: the codes they join and their length in that scaled space."""
+        codes, markers = self.present, list(self.markers_on)
+        nodes = [{"code": int(c), "n_cells": int(self.counts[c]), "x": None, "y": None} for c in codes]
+        out = {"markers": [self.inputs.names[j] for j in markers],
+               "scaling": f"median / IQR_marker ({self.spread_name}, floor {self.floor:g})",
+               "nodes": nodes, "edges": []}
+        if not len(codes) or not markers:
+            return out
+        points = self.median[codes][:, markers] / self.iqr_marker[markers]
+        edges = mst(points)
+        prev = None
+        if previous:
+            prev = np.array([previous.get(int(c), (np.nan, np.nan)) for c in codes], np.float64)
+        xy = layout(edges, len(codes), prev)
+        for i, n in enumerate(nodes):
+            n["x"], n["y"] = float(xy[i, 0]), float(xy[i, 1])
+        out["edges"] = [{"from": int(codes[a]), "to": int(codes[b]),
+                         "length": float(np.linalg.norm(points[a] - points[b]))} for a, b in edges]
+        return out
