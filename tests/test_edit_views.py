@@ -45,7 +45,7 @@ def test_edit_buttons_and_menu_follow_the_selection(window, qapp):
     acts["undo"].trigger()
     settle(qapp)
     assert c.history.count() == 0 and not c.undo_button.isEnabled() and s.counts[2] > 0
-    s.select_cells(np.arange(40))
+    s.select_cells(np.arange(40), "replace")
     settle(qapp)
     acts["new"].trigger()
     settle(qapp)

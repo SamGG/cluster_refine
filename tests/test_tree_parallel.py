@@ -148,7 +148,7 @@ def test_parallel_lines_violins_and_picking(window, qapp, monkeypatch):
     for a in p.layers.values():
         a.setChecked(True)
     settle(qapp)
-    s.select_cells(np.arange(100))
+    s.select_cells(np.arange(100), "replace")
     settle(qapp)
     assert p.selection_hist().sum() == 100 * len(p.markers)
 

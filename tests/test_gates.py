@@ -58,10 +58,14 @@ def test_cells_combine_with_the_selection(inputs_dir):
     s.select_cells(gate, "intersect")
     want = set(np.flatnonzero(s.codes[:1000] == 2))
     assert set(np.flatnonzero(s.cell_mask)) == want and s.clusters == set()
-    # nothing selected: add takes the gate, remove and intersect give nothing
+    # nothing selected: add and intersect take the gate (intersect then ends the older gates), remove gives nothing
     s.clear_selection()
     assert s.selection_mask() is None and s.mode == "clusters"
+    epoch = s.gate_epoch
     s.select_cells(a, "intersect")
+    assert set(np.flatnonzero(s.cell_mask)) == set(a) and s.gate_epoch == epoch + 1
+    s.clear_selection()
+    s.select_cells(a, "remove")
     assert not s.cell_mask.any()
     s.set_combine("add")
     s.select_cells(a)
@@ -193,6 +197,7 @@ def test_pca_frozen_while_its_gate_holds(window, qapp):
     np.testing.assert_array_equal(s.cell_mask, gated)
     assert set(pca.cells.tolist()) == set(np.flatnonzero(gated).tolist())
     # a gate that replaces, drawn elsewhere, ends the freeze of a PCA gate
+    s.set_combine("replace")
     pca.add_vertex(-1, -1)
     for x, y in ((1, -1), (1, 1), (-1, 1)):
         pca.add_vertex(x, y)

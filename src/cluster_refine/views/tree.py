@@ -3,7 +3,8 @@ the closest medians on the markers in use (each divided by IQR_marker). Nodes ke
 changes (an edit, other markers); "Lay out again" starts from scratch.
 
 Click a node: select its cluster (Ctrl: add or remove). With a cluster selection, the other nodes are grey; in
-cell mode, the nodes holding selected cells keep their colour."""
+cell mode, the nodes holding selected cells keep their colour. With one cluster selected, the left / right arrows
+select the previous / next one in the order of the heatmap rows."""
 from __future__ import annotations
 
 import numpy as np
@@ -13,7 +14,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QSizePolicy, QToolButt
 
 from ..model.session import CLUSTERING, MARKERS, SELECTION, SPREAD, Session
 from ..model.tree import layout, mst
-from .common import DIM, Hub, ctrl, plot_widget
+from .common import DIM, STEP_KEYS, Hub, cluster_keys, ctrl, plot_widget
 
 SMALL, BIG = 6, 22               # node diameters in pixels, smallest and largest cluster
 MAX_LABELS = 300                 # numbers drawn on the nodes up to this many clusters
@@ -22,7 +23,7 @@ PICK = 4                         # pixels around a node that still pick it
 
 class TreeView(QWidget):
     TIP = ("Minimum spanning tree of the cluster medians (markers in use, each divided by IQR_marker); node area: "
-           "cluster size. Click a node: select the cluster (Ctrl: add or remove)")
+           "cluster size. Click a node: select the cluster (Ctrl: add or remove). " + STEP_KEYS)
 
     def __init__(self, session: Session, hub: Hub, lut: np.ndarray):
         super().__init__()
@@ -71,6 +72,7 @@ class TreeView(QWidget):
         self.timer.timeout.connect(self.refresh)
         hub.changed.connect(self.on_change)
         self.pw.scene().sigMouseClicked.connect(self.clicked)
+        self.keys = cluster_keys(self, session, self.pw)
         self.refresh()
 
     def on_change(self, what: str) -> None:

@@ -1,5 +1,6 @@
 """Parallel coordinates and violins: the markers in use as vertical axes (one common scale, the transformed
-values), in the order of the control panel. Never a line per cell, never cells.
+values), in the order of the heatmap columns (the control panel, or a clustering of the markers). Never a line per
+cell, never cells. With one cluster selected, the left / right arrows select the previous / next one.
 
 Layers (menu "..."):
 - cluster lines: one line per cluster through its medians; with a cluster selection the others are grey, in cell
@@ -22,11 +23,11 @@ from PySide6.QtWidgets import (QGraphicsPathItem, QHBoxLayout, QLabel, QMenu, QS
                                QVBoxLayout, QWidget)
 
 from ..model.compare import SPREADS
-from ..model.session import CLUSTERING, MARKERS, SELECTION, SPREAD, Session
+from ..model.session import CLUSTERING, COLUMNS, MARKERS, SELECTION, SPREAD, Session
 from ..model.stats import quantiles_of
 from ..model.violin import (CAP, COARSE, background, cells_in_boxes, clusters_in_boxes, selection_hist,
                             shape)
-from .common import DIM, Hub, ctrl, plot_widget, small_combo, tick_step
+from .common import DIM, STEP_KEYS, Hub, cluster_keys, ctrl, plot_widget, small_combo, tick_step
 
 MAX_VIOLINS = 8
 HALF = 0.42                      # half width of a violin, in axis spacings
@@ -68,10 +69,11 @@ class Box(pg.ROI):
 
 
 class ParallelView(QWidget):
-    TIP = ("Markers as axes; drag an axis sideways to move its marker. Lines: cluster medians (click: select the "
-           "cluster, Ctrl: add or remove). Violins and "
-           "spread bands: the selected clusters and cells. Box: drag along an axis to draw a box; the boxes select "
-           "the cells (or clusters) inside every box; right-click a box to remove it")
+    TIP = ("Markers as axes, in the order of the heatmap columns; drag an axis sideways to move its marker (not "
+           "when the columns follow a clustering). Lines: cluster medians (click: select the cluster, Ctrl: add or "
+           "remove). Violins and spread bands: the selected clusters and cells. Box: drag along an axis to draw a "
+           "box; the boxes select the cells (or clusters) inside every box; right-click a box to remove it. "
+           + STEP_KEYS)
 
     def __init__(self, session: Session, hub: Hub, lut: np.ndarray):
         super().__init__()
@@ -96,7 +98,7 @@ class ParallelView(QWidget):
         self.menu = QMenu(self)
         self.layers = {}
         for key, text, on in (("lines", "Cluster lines", True), ("bands", "Spread bands", True),
-                              ("violins", "Violins", True), ("background", "Background violin", True)):
+                              ("violins", "Violins", False), ("background", "Background violin", True)):
             a = self.menu.addAction(text)
             a.setCheckable(True)
             a.setChecked(on)
@@ -148,6 +150,7 @@ class ParallelView(QWidget):
         self.pw.scene().sigMouseClicked.connect(self.clicked)
         self.pw.scene().sigMouseMoved.connect(self.hover)
         self.vb.sigResized.connect(lambda *a: self.ticks())
+        self.keys = cluster_keys(self, session, self.pw)
         self.redraw()
 
     def on_change(self, what: str) -> None:
@@ -156,9 +159,9 @@ class ParallelView(QWidget):
             return
         if what == SELECTION and self.boxes and self.s.sel_version != self.box_version:
             self.drop_boxes()                  # another selection: the boxes no longer hold
-        if what in (CLUSTERING, MARKERS) and self.boxes:
+        if what in (CLUSTERING, MARKERS, COLUMNS) and self.boxes:
             self.drop_boxes()
-        if what in (CLUSTERING, MARKERS, SPREAD, SELECTION):
+        if what in (CLUSTERING, MARKERS, COLUMNS, SPREAD, SELECTION):
             self.timer.start()
 
     # ---- scale
@@ -191,7 +194,7 @@ class ParallelView(QWidget):
         for item in self.items:
             self.vb.removeItem(item)
         self.items = []
-        self.markers = list(s.markers_on)
+        self.markers = list(s.columns())
         m = len(self.markers)
         if not m:
             self.state.setText("no marker in use")
@@ -376,8 +379,10 @@ class ParallelView(QWidget):
                 self.add_box(k, min(y0, p.y()), max(y0, p.y()))
 
     def _move_axis(self, ev) -> None:
-        """Drag an axis sideways: its marker moves (in every view)."""
+        """Drag an axis sideways: its marker moves (in every view); not when the columns follow a clustering."""
         ev.accept()
+        if not self.s.columns_movable:
+            return
         m = len(self.markers)
         x = self.vb.mapSceneToView(ev.scenePos()).x()
         if ev.isStart():
@@ -394,7 +399,7 @@ class ParallelView(QWidget):
 
     def move_axis(self, a: int, gap: int) -> None:
         """Move the axis a to the gap before the axis `gap` (len(axes): after the last one)."""
-        if not 0 <= a < len(self.markers):
+        if not self.s.columns_movable or not 0 <= a < len(self.markers):
             return
         position = gap - 1 if gap > a else gap
         if position != a:

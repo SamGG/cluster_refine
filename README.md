@@ -45,9 +45,10 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
   asked whether to resume it (resumed edits cannot be undone one by one). It is kept after Apply, and its folder
   is given in `settings.autosave` of the result, so the caller removes it once the result is used.
 - Confusion matrix: the clusters being edited (rows) against another clustering (columns, by default the one
-  copied), as cells, % of the row or % of the column. Matching clusters are on the diagonal (Hungarian
+  copied), as % of the row (default), cells or % of the column. Matching clusters are on the diagonal (Hungarian
   assignment maximising the shared cells), then the unmatched clusters, then the unassigned cells. A click on a
-  square selects the cells shared by the two clusters (Ctrl: adds them).
+  square selects the cells shared by the two clusters (Ctrl: adds them); a click left of a row selects its edited
+  cluster, as a row of the median heatmap (Ctrl: adds or removes it).
 
 ## Window
 
@@ -59,8 +60,9 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
   the right; it docks on the left or the right (its Panel menu, or the View menu).
 - Two selection modes, shown in the control panel. Clusters: click a cluster in any view to select it,
   Ctrl+click to add or remove one. Cells: the Gate button of a 2D plot or of the PCA draws a polygon (click the
-  vertices; double-click or click the first vertex to close; right-click to cancel). A gate replaces the
-  selection, adds to it, removes from it or intersects it (the cells of selected clusters count). A polygon stays
+  vertices; double-click or click the first vertex to close; right-click to cancel). A gate intersects the
+  selection (default), replaces it, adds to it or removes from it (the cells of selected clusters count); with
+  nothing selected, an intersecting gate selects its cells and ends the older polygons. A polygon stays
   drawn while the selection it made holds. The last gate, while the selection is still the one it made, shows its
   vertices as squares: drag a vertex, or Shift+drag inside the polygon to move it all; on release its cells are
   combined again, the same way, with the selection it found. In a 2D plot: drag to move, wheel to zoom,
@@ -71,15 +73,26 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 - Order of the markers: drag a column of the median heatmap, an axis of the parallel coordinates or a marker of
   the control panel list; every view follows. Rows of the median heatmap and bars of the cluster sizes: by
   number, along the spanning tree (default) or by a hierarchical clustering (average linkage) of the medians.
+  Columns of the median heatmap and axes of the parallel coordinates (heatmap "..." menu): the markers list
+  (default), or a hierarchical clustering (average linkage) of the markers on the cluster medians, each divided by
+  IQR_marker; the list does not change, and columns cannot be dragged then.
+- With one cluster selected (cluster mode), the left / right arrows in the parallel coordinates or the spanning
+  tree (click the view first) select the previous / next cluster in the order of the heatmap rows; they stop at
+  the first and the last.
 - At the start: the UMAP (an embedding whose name holds "umap") in the first 2D plot (row 1, column 3), the tSNE
   (name holding "tsne", "t-sne" or "t_sne") in the second (column 4), enlarged dots, tooltips off
   (View > Show tooltips). View > Axis lists: markers in use first (on): the axis lists of the 2D plots hold the
   markers in use, the other markers, then the embedding axes. A 2D plot's menu: Swap the axes, Density width
   (cells counted in a square that wide around each pixel).
 - Markers in the control panel: Copy puts the names of the markers in use on the clipboard, separated by tabs;
-  Paste uses the markers named in the clipboard (separated by tabs or lines; unknown names are listed).
+  Paste uses the markers named in the clipboard (separated by tabs or lines; unknown names are listed) and puts
+  them at the top of the list: in the pasted order when all or none of the markers were checked, else in their
+  current order.
 - The 2D plot right of the PCA has the option "Axes from the PCA" (on): after each fit, X is the marker most
-  correlated with PC1 and Y another one most correlated with PC2. Choosing an axis by hand turns it off.
+  correlated with PC1 and Y another one most correlated with PC2. Choosing an axis by hand turns it off. Its
+  contour lines are on (the other 2D plots: off): lines around the densest regions holding 50, 80 and 95 % of the
+  cells drawn in grey (all of them without a selection), or of a sample balanced across the clusters (15,000
+  cells; menu "Contours of"), from a smoothed 100 x 100 grid.
 - F11 (View > Full screen): the window takes the whole screen, without its menu; F11 again restores it.
   View > Show tooltips: off hides the tooltips of the views and of the control panel.
 - Cells are drawn in a random order fixed when the window opens, so overlaps are fair; with a selection, the
@@ -91,7 +104,8 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
   its cluster.
 - Parallel coordinates and violins: the markers in use as vertical axes (common scale), never one line per cell.
   Layers (its "..." menu): cluster lines (medians; click a line to select its cluster), spread bands and violins
-  of the selected clusters (the first 8) and of the selected cells (black), and a grey background violin of all
+  (off by default) of the selected clusters (the first 8) and of the selected cells (black), and a grey background
+  violin of all
   the cells or balanced (every cluster counts for at most 500 cells, the default). Box: drag along an axis to draw
   a box (one per marker); the boxes select the cells inside every box (combined as a gate is), or the clusters
   whose median is inside every box. Move or resize a box with its handles, right-click to remove it; the boxes
@@ -127,6 +141,8 @@ M4: editing (merge, new cluster, unassign, undo), autosave and resume, confusion
 M5: minimum spanning tree, parallel coordinates and violins with boxes.
 0.2.0: M2-M5, then marker order, row orders, colours along the tree and view options.
 0.3.0: the result carries the colour of each cluster and the minimum spanning tree (FORMAT.md).
+0.4.0: paste orders the markers, clustered heatmap columns, arrow keys, contour lines, rows of the confusion
+matrix, new defaults (gate: intersect; confusion: % of the row; violins off).
 
 ## Development
 

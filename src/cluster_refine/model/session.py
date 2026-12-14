@@ -20,7 +20,9 @@ from .stats import Stats, bin_markers
 from .tree import layout, mst
 
 CLUSTERING, SELECTION, MARKERS, SPREAD, ROWS = "clustering", "selection", "markers", "spread", "rows"
+COLUMNS = "columns"
 ROW_ORDERS = ("number", "tree", "hierarchical")              # order of the clusters in the heatmap and sizes
+COLUMN_ORDERS = ("markers", "hierarchical")                  # order of the markers in the heatmap and parallel
 COMBINE = ("replace", "add", "remove", "intersect")       # how a gate changes the selection
 UNDO_LIMIT = 20
 LISTED = 6                                                 # clusters named in the text of an edit
@@ -54,9 +56,11 @@ class Session:
         self.markers_on = list(self.marker_order)
         self.row_order = "tree"
         self._rows_key, self._rows = None, None
+        self.column_order = "markers"
+        self._columns_key, self._columns = None, None
         self.clusters: set[int] = set()
         self.cell_mask: np.ndarray | None = None    # cell mode: the selected cells; None in cluster mode
-        self.combine = "replace"
+        self.combine = "intersect"
         self.sel_version = 0                        # changes with the selection or the codes
         self.codes_version = 0                      # changes with the codes (another clustering, an edit)
         self.gate_epoch = 0                         # changes when the gates drawn so far no longer apply
@@ -198,14 +202,17 @@ class Session:
         cur = self.selection_mask()
         self.clusters = set()
         self.cell_mask = self._combined(cur, cells, how)
-        self._selection_changed(gates_end=how == "replace")
+        # intersecting with nothing selected works as replace: the gate's cells, the older gates end
+        self._selection_changed(gates_end=how == "replace" or (how == "intersect" and cur is None))
         self._last_gate = (cur, how, self.sel_version)
 
     def _combined(self, cur: np.ndarray | None, cells, how: str) -> np.ndarray:
+        """The gate's cells combined with the current selection. With nothing selected, add and intersect give
+        the gate's cells, remove gives nothing."""
         new = np.zeros(self.inputs.n, bool)
         new[np.asarray(cells, np.int64)] = True
         if how == "replace" or cur is None:
-            return new if how in ("replace", "add") else np.zeros_like(new)
+            return new if how in ("replace", "add", "intersect") else np.zeros_like(new)
         if how == "add":
             return cur | new
         if how == "remove":
@@ -306,6 +313,49 @@ class Session:
                     self._rows = codes[hclust_order(points)]
             self._rows_key = key
         return self._rows
+
+    def step_cluster(self, delta: int) -> bool:
+        """With exactly one cluster selected (cluster mode), select the previous (delta -1) or next (+1) one in
+        the order of rows(); stops at the first and last. False when nothing changed."""
+        if self.cell_mask is not None or len(self.clusters) != 1:
+            return False
+        rows = [int(c) for c in self.rows()]
+        c = next(iter(self.clusters))
+        if c not in rows:
+            return False
+        i = rows.index(c) + delta
+        if not 0 <= i < len(rows):
+            return False
+        self.select_clusters([rows[i]])
+        return True
+
+    # ---- order of the markers in the heatmap and the parallel coordinates
+    def set_column_order(self, how: str) -> None:
+        if how not in COLUMN_ORDERS:
+            raise ValueError(f"column order must be one of {', '.join(COLUMN_ORDERS)}")
+        if how != self.column_order:
+            self.column_order = how
+            self._columns_key = None
+            self._notify(COLUMNS)
+
+    def columns(self) -> list[int]:
+        """The markers in use in the order chosen: that of the markers list, or the leaves of a hierarchical
+        clustering (average linkage) of the markers on the cluster medians, each divided by IQR_marker."""
+        key = (self.column_order, self.codes_version, tuple(self.markers_on), self.spread_name, self.floor)
+        if key != self._columns_key:
+            cols, codes = list(self.markers_on), self.present
+            if self.column_order == "markers" or len(cols) < 3 or not len(codes):
+                self._columns = cols
+            else:
+                points = (self.median[codes][:, cols] / self.iqr_marker[cols]).T
+                self._columns = [cols[i] for i in hclust_order(points)]
+            self._columns_key = key
+        return self._columns
+
+    @property
+    def columns_movable(self) -> bool:
+        """Whether a column dragged in the heatmap or the parallel coordinates can move its marker."""
+        return self.column_order == "markers"
 
     # ---- edits of the working copy
     def can_merge(self) -> bool:

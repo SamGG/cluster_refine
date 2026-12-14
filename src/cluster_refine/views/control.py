@@ -105,6 +105,7 @@ class ControlPanel(QWidget):
             self.combine.addItem(text, how)
         self.combine.setToolTip("How a new gate changes the selection: replace it, add its cells, remove its "
                                 "cells, or keep only the cells in both (the cells of selected clusters count)")
+        self.combine.setCurrentIndex(max(self.combine.findData(session.combine), 0))
         self.combine.currentIndexChanged.connect(lambda *a: session.set_combine(self.combine.currentData()))
         row.addWidget(self.combine, 1)
         bl.addLayout(row)
@@ -178,21 +179,32 @@ class ControlPanel(QWidget):
         self._note(f"{len(names)} marker names copied")
 
     def paste_markers(self, text: str | None = None) -> None:
-        """Check exactly the markers named in the text (the clipboard by default); unknown names are listed. A
-        text without any known name changes nothing."""
+        """Check exactly the markers named in the text (the clipboard by default) and put them at the top of the
+        list: in the pasted order when all or none of the markers were checked, else in their current order; the
+        other markers follow in their current order. Unknown names are listed. A text without any known name
+        changes nothing."""
         if text is None:
             text = QApplication.clipboard().text()
         names = [t.strip() for t in re.split(r"[\t\r\n]+", text or "") if t.strip()]
-        known = {self.markers.item(i).text(): i for i in range(self.markers.count())}
-        found = {known[n] for n in names if n in known}
-        unknown = list(dict.fromkeys(n for n in names if n not in known))
-        if not found:
+        n = self.markers.count()
+        known = {self.markers.item(i).text(): i for i in range(n)}
+        pasted = list(dict.fromkeys(known[name] for name in names if name in known))    # rows, pasted order
+        unknown = list(dict.fromkeys(name for name in names if name not in known))
+        if not pasted:
             self._note("No marker name in the clipboard" if not names else
                        f"No known marker in the clipboard ({len(unknown)} unknown names)")
             return
-        for i in range(self.markers.count()):
-            self.markers.item(i).setCheckState(Qt.CheckState.Checked if i in found else Qt.CheckState.Unchecked)
-        note = f"{len(found)} markers pasted"
+        checked = len(self.checked_names())
+        top = pasted if checked in (0, n) else sorted(pasted)
+        order = top + [i for i in range(n) if i not in set(pasted)]
+        self.markers.blockSignals(True)
+        items = [self.markers.takeItem(0) for _ in range(n)]
+        for i in order:
+            items[i].setCheckState(Qt.CheckState.Checked if i in set(pasted) else Qt.CheckState.Unchecked)
+            self.markers.addItem(items[i])
+        self.markers.blockSignals(False)
+        self.markers_timer.start()
+        note = f"{len(pasted)} markers pasted"
         if unknown:
             shown = ", ".join(unknown[:5]) + (", ..." if len(unknown) > 5 else "")
             note += f"; unknown: {shown}"

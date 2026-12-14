@@ -4,7 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QLabel
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QComboBox, QLabel, QWidget
 
 from ..io import MAX_CODE
 
@@ -86,3 +87,19 @@ def tick_step(count: int, pixels: float, per_label: float) -> int:
 
 def ctrl(ev) -> bool:
     return bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier)
+
+
+STEP_KEYS = "Left / right arrow (one cluster selected): the previous / next cluster in the order of the heatmap rows"
+
+
+def cluster_keys(view: QWidget, session, focus: QWidget) -> list[QShortcut]:
+    """Left / right arrows, while the view has the focus (a click gives it): with one cluster selected, select the
+    previous / next one in the order of the heatmap rows (Session.step_cluster)."""
+    focus.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+    keys = []
+    for key, delta in ((Qt.Key.Key_Left, -1), (Qt.Key.Key_Right, 1)):
+        sc = QShortcut(QKeySequence(key), view)
+        sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        sc.activated.connect(lambda d=delta: session.step_cluster(d))
+        keys.append(sc)
+    return keys

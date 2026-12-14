@@ -105,7 +105,7 @@ def test_undo_restores_codes_labels_and_statistics(s):
 
 def test_undo_keeps_the_last_edits_only(s):
     for i in range(UNDO_LIMIT + 3):
-        s.select_cells([i])
+        s.select_cells([i], "replace")
         s.new_cluster()
     assert len(s.history) == UNDO_LIMIT + 3 and len(s.undo_stack) == UNDO_LIMIT
     while s.can_undo():

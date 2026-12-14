@@ -20,6 +20,7 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QSpinBox, QToolButton, QVBoxLayout, QWidget,
                                QWidgetAction)
 
+from ..model.contour import FRACTIONS, SAMPLE, balanced_sample, density_grid, hdr_levels
 from ..model.pca import best_axes
 from ..model.raster import dilate, in_polygon, limits, raster, span
 from ..model.session import CLUSTERING, SELECTION, Session
@@ -31,6 +32,9 @@ LOW_DENSITY = (232, 232, 232, 255)
 GATE_PEN = pg.mkPen((200, 0, 0), width=2)
 DRAW_PEN = pg.mkPen((200, 0, 0), width=1.5, style=Qt.PenStyle.DashLine)
 CLOSE_PIXELS = 8                 # a click this close to the first vertex closes the polygon
+CONTOUR_PENS = [pg.mkPen((40, 40, 40), width=w) for w in (2.0, 1.4, 1.0)]     # 50, 80, 95 %
+CONTOUR_SOURCES = {"grey": "The cells drawn in grey (all of them without a selection)",
+                   "balanced": f"A sample balanced across the clusters ({SAMPLE:,} cells)"}
 
 
 def box_sum(a: np.ndarray, width: int) -> np.ndarray:
@@ -442,6 +446,8 @@ class Plot2D(CellPlot):
         swap.triggered.connect(self.swap_axes)
         self.menu.insertAction(sep, swap)
         self.menu.addSeparator()
+        self.add_contours()
+        self.menu.addSeparator()
         self.add_density_threshold()
         self.add_options()
         hub.changed.connect(self.on_change)
@@ -487,6 +493,81 @@ class Plot2D(CellPlot):
         action.setDefaultWidget(box)
         self.menu.addAction(action)
 
+    # ---- contour lines
+    def add_contours(self) -> None:
+        """Menu items: 'Contour lines' (off; on for the plot that follows the PCA) and the cells they describe."""
+        self._contour_key = None
+        self.contour_timer = QTimer(self, singleShot=True, interval=0)
+        self.contour_timer.timeout.connect(self.update_contours)
+        self.contours = QAction("Contour lines (50, 80, 95 %)", self, checkable=True)
+        self.contours.setToolTip("Lines around the densest regions holding 50, 80 and 95 % of the cells chosen "
+                                 "in 'Contours of'")
+        self.contours.toggled.connect(lambda *a: self.contour_timer.start())
+        self.menu.addAction(self.contours)
+        sub = self.menu.addMenu("Contours of")
+        group = QActionGroup(self)
+        self.contour_sources = {}
+        for key, text in CONTOUR_SOURCES.items():
+            a = QAction(text, self, checkable=True)
+            group.addAction(a)
+            sub.addAction(a)
+            a.toggled.connect(lambda on: on and self.contour_timer.start())
+            self.contour_sources[key] = a
+        self.contour_sources["grey"].setChecked(True)
+        self.contour_items = []
+        for pen in CONTOUR_PENS:
+            item = pg.PlotCurveItem(pen=pen, connect="finite")
+            item.setZValue(15)                 # over the cells, under the gates
+            item.setVisible(False)
+            self.vb.addItem(item)
+            self.contour_items.append(item)
+
+    def contour_source(self) -> str:
+        return next(k for k, a in self.contour_sources.items() if a.isChecked())
+
+    def contour_cells(self) -> np.ndarray:
+        """The cells the contours describe (indices)."""
+        s = self.s
+        if self.contour_source() == "balanced":
+            return s.order[balanced_sample(s.ocodes)]
+        m = s.selection_mask()
+        return np.arange(s.inputs.n) if m is None else np.flatnonzero(~m)
+
+    def update_contours(self) -> None:
+        if not self.contours.isChecked():
+            for item in self.contour_items:
+                item.setVisible(False)
+            self._contour_key = None
+            return
+        s, source = self.s, self.contour_source()
+        key = (self.cx.currentText(), self.cy.currentText(), source, s.codes_version,
+               s.sel_version if source == "grey" else None)
+        if key == self._contour_key:
+            return
+        self._contour_key = key
+        cells = self.contour_cells()
+        grid = density_grid(self.xs[cells], self.ys[cells])
+        levels = hdr_levels(grid[0]) if grid is not None else []
+        for k, item in enumerate(self.contour_items):
+            if k >= len(levels):
+                item.setVisible(False)
+                continue
+            x, y = self.contour_lines(grid, levels[k])
+            item.setData(x, y)
+            item.setVisible(True)
+
+    @staticmethod
+    def contour_lines(grid, level: float) -> tuple[np.ndarray, np.ndarray]:
+        """The lines of one level, in the coordinates of the axes, NaN between two lines."""
+        z, (x0, y0, x1, y1) = grid
+        n_y, n_x = z.shape
+        xs, ys = [], []
+        for line in pg.functions.isocurve(z, level, connected=True, extendToEdge=True):
+            p = np.asarray(line, np.float64)          # (row, column) of the grid, interpolated
+            xs += list(x0 + (p[:, 1] + 0.5) * (x1 - x0) / n_x) + [np.nan]
+            ys += list(y0 + (p[:, 0] + 0.5) * (y1 - y0) / n_y) + [np.nan]
+        return np.asarray(xs), np.asarray(ys)
+
     def set_density_width(self, pixels: int) -> None:
         self.density_width = int(pixels)
         if self.width_box.value() != pixels:
@@ -527,6 +608,7 @@ class Plot2D(CellPlot):
     def on_change(self, what: str) -> None:
         if what in (CLUSTERING, SELECTION):
             self.redraw_timer.start()
+            self.contour_timer.start()
 
     def follow_pca(self, pca) -> None:
         """Add the option 'Axes from the PCA' (on): after each fit of the PCA, X is the marker most correlated
@@ -539,6 +621,7 @@ class Plot2D(CellPlot):
         self.menu.insertSeparator(self.menu.actions()[1])
         self.pca_axes.setChecked(True)
         self.pca_axes.toggled.connect(lambda on: on and self.axes_from_pca())
+        self.contours.setChecked(True)             # the plot that follows the PCA shows its contours
         pca.refitted.connect(self.axes_from_pca)
         self.axes_from_pca()
 
@@ -568,3 +651,4 @@ class Plot2D(CellPlot):
         self.pw.setLabel("bottom", ax)
         self.pw.setLabel("left", ay)
         self.set_points(order, self.xs[order], self.ys[order])
+        self.contour_timer.start()

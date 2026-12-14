@@ -40,11 +40,13 @@ class ConfusionView(QWidget):
         self.display = small_combo(chars=6)
         for key, text in DISPLAYS.items():
             self.display.addItem(text, key)
+        self.display.setCurrentIndex(self.display.findData("row"))
         self.display.setToolTip("What the squares show")
         bar.addWidget(self.display, 1)
         lay.addLayout(bar)
         self.pw = plot_widget()
-        self.pw.setToolTip("Click a square: select the cells shared by the two clusters (Ctrl: add them)")
+        self.pw.setToolTip("Click a square: select the cells shared by the two clusters (Ctrl: add them). Click "
+                           "left of a row: select its edited cluster (Ctrl: add or remove it)")
         self.vb = self.pw.getViewBox()
         self.vb.invertY(True)
         self.vb.setMouseEnabled(False, False)
@@ -167,8 +169,26 @@ class ConfusionView(QWidget):
         if len(cells):
             self.s.select_cells(cells, "add" if add else "replace")
 
+    def row_at_margin(self, pos) -> int | None:
+        """The row whose margin (left of the squares, where the selected rows are marked) is at pos."""
+        if self.c is None or not self.vb.sceneBoundingRect().contains(pos):
+            return None
+        p = self.vb.mapSceneToView(pos)
+        i = int(np.floor(p.y()))
+        return i if p.x() < 0 and 0 <= i < len(self.c.rows) else None
+
+    def select_row(self, i: int, add: bool = False) -> None:
+        """Select the edited cluster of row i, as a click on a row of the heatmap of medians does."""
+        code = int(self.c.rows[i])
+        if code > 0:
+            self.s.select_clusters([code], add=add)
+
     def clicked(self, ev) -> None:
         if ev.button() != Qt.MouseButton.LeftButton:
+            return
+        i = self.row_at_margin(ev.scenePos())
+        if i is not None:
+            self.select_row(i, add=ctrl(ev))
             return
         ij = self.square(ev.scenePos())
         if ij is not None:
