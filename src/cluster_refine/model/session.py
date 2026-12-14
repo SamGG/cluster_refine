@@ -329,6 +329,20 @@ class Session:
         self.select_clusters([rows[i]])
         return True
 
+    def end_cluster(self, last: bool) -> bool:
+        """In cluster mode with at most one cluster selected, select the first (last: the last) cluster in the
+        order of rows(). False when nothing changed."""
+        if self.cell_mask is not None or len(self.clusters) > 1:
+            return False
+        rows = self.rows()
+        if not len(rows):
+            return False
+        target = {int(rows[-1] if last else rows[0])}
+        if self.clusters == target:
+            return False
+        self.select_clusters(target)
+        return True
+
     # ---- order of the markers in the heatmap and the parallel coordinates
     def set_column_order(self, how: str) -> None:
         if how not in COLUMN_ORDERS:

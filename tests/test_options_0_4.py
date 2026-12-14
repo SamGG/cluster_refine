@@ -85,18 +85,35 @@ def test_step_cluster_follows_the_rows(s):
     assert not s.step_cluster(1)
 
 
-def test_arrow_keys_of_the_parallel_coordinates_and_the_tree(window, qapp):
+def test_end_cluster_goes_to_the_first_or_last_row(s):
+    rows = [int(c) for c in s.rows()]
+    assert s.end_cluster(True) and s.clusters == {rows[-1]}           # nothing selected: works too
+    assert not s.end_cluster(True)                                    # already there
+    assert s.end_cluster(False) and s.clusters == {rows[0]}
+    s.select_clusters(rows[1:3])
+    assert not s.end_cluster(False) and s.clusters == set(rows[1:3])  # two clusters: nothing
+    s.select_cells(np.arange(10), "replace")
+    assert not s.end_cluster(True) and s.mode == "cells"
+
+
+def test_keys_of_the_heatmap_the_parallel_coordinates_and_the_tree(window, qapp):
     s = window.s
     rows = [int(c) for c in s.rows()]
     s.select_clusters([rows[2]])
-    window.parallel.keys[1].activated.emit()
+    window.parallel.keys["down"].activated.emit()
     assert s.clusters == {rows[3]}
-    window.tree.keys[0].activated.emit()
-    window.tree.keys[0].activated.emit()
+    window.tree.keys["up"].activated.emit()
+    window.heatmap.keys["up"].activated.emit()
     assert s.clusters == {rows[1]}
-    for view in (window.parallel, window.tree):
+    window.heatmap.keys["end"].activated.emit()
+    assert s.clusters == {rows[-1]}
+    window.tree.keys["home"].activated.emit()
+    assert s.clusters == {rows[0]}
+    want = {"up": Qt.Key.Key_Up, "down": Qt.Key.Key_Down, "home": Qt.Key.Key_Home, "end": Qt.Key.Key_End}
+    for view in (window.heatmap, window.parallel, window.tree):
         assert view.pw.focusPolicy() == Qt.FocusPolicy.ClickFocus
-        assert all(k.context() == Qt.ShortcutContext.WidgetWithChildrenShortcut for k in view.keys)
+        assert {k: sc.key()[0].key() for k, sc in view.keys.items()} == want
+        assert all(k.context() == Qt.ShortcutContext.WidgetWithChildrenShortcut for k in view.keys.values())
 
 
 # ---- columns ordered by a clustering of the markers
@@ -171,15 +188,19 @@ def test_contours_on_the_plot_that_follows_the_pca(window, qapp):
     assert follow.contours.isChecked() and not any(p.contours.isChecked() for p in window.plots[:4])
     assert all(item.isVisible() for item in follow.contour_items)
     assert not any(item.isVisible() for p in window.plots[:4] for item in p.contour_items)
-    before = follow._contour_key
+    assert follow.contour_source() == "balanced" and len(follow.contour_cells()) <= SAMPLE    # the default
+    before = follow.contour_cells()
     s.select_clusters([int(s.present[0])])
     settle(qapp)
-    assert follow._contour_key != before                              # the grey cells changed
-    sel = s.selection_mask()
-    assert set(follow.contour_cells().tolist()) == set(np.flatnonzero(~sel).tolist())
-    follow.contour_sources["balanced"].setChecked(True)
+    np.testing.assert_array_equal(follow.contour_cells(), before)    # the sample does not follow the selection
+    follow.contour_sources["grey"].setChecked(True)
     settle(qapp)
-    assert follow._contour_key[2] == "balanced" and len(follow.contour_cells()) <= SAMPLE
+    sel = s.selection_mask()
+    assert follow._contour_key[2] == "grey"
+    assert set(follow.contour_cells().tolist()) == set(np.flatnonzero(~sel).tolist())
+    s.select_clusters([int(s.present[1])])
+    settle(qapp)
+    assert follow._contour_key[4] == s.sel_version                    # the grey cells changed
     follow.contours.setChecked(False)
     settle(qapp)
     assert not any(item.isVisible() for item in follow.contour_items)

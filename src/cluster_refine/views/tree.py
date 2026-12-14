@@ -3,8 +3,8 @@ the closest medians on the markers in use (each divided by IQR_marker). Nodes ke
 changes (an edit, other markers); "Lay out again" starts from scratch.
 
 Click a node: select its cluster (Ctrl: add or remove). With a cluster selection, the other nodes are grey; in
-cell mode, the nodes holding selected cells keep their colour. With one cluster selected, the left / right arrows
-select the previous / next one in the order of the heatmap rows."""
+cell mode, the nodes holding selected cells keep their colour. Keys: up / down arrows (one cluster
+selected), the previous / next cluster in the order of the heatmap rows; Home / End: the first / last one."""
 from __future__ import annotations
 
 import numpy as np

@@ -89,17 +89,23 @@ def ctrl(ev) -> bool:
     return bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier)
 
 
-STEP_KEYS = "Left / right arrow (one cluster selected): the previous / next cluster in the order of the heatmap rows"
+STEP_KEYS = ("Up / down arrow (one cluster selected): the previous / next cluster in the order of the heatmap rows; "
+             "Home / End: the first / last row")
 
 
-def cluster_keys(view: QWidget, session, focus: QWidget) -> list[QShortcut]:
-    """Left / right arrows, while the view has the focus (a click gives it): with one cluster selected, select the
-    previous / next one in the order of the heatmap rows (Session.step_cluster)."""
+def cluster_keys(view: QWidget, session, focus: QWidget) -> dict[str, QShortcut]:
+    """Keys, while the view has the focus (a click gives it), in the order of the heatmap rows: up / down arrows
+    select the previous / next cluster when one is selected (Session.step_cluster); Home / End the first / last
+    one (Session.end_cluster)."""
     focus.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-    keys = []
-    for key, delta in ((Qt.Key.Key_Left, -1), (Qt.Key.Key_Right, 1)):
+    actions = {"up": (Qt.Key.Key_Up, lambda: session.step_cluster(-1)),
+               "down": (Qt.Key.Key_Down, lambda: session.step_cluster(1)),
+               "home": (Qt.Key.Key_Home, lambda: session.end_cluster(False)),
+               "end": (Qt.Key.Key_End, lambda: session.end_cluster(True))}
+    keys = {}
+    for name, (key, fn) in actions.items():
         sc = QShortcut(QKeySequence(key), view)
         sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        sc.activated.connect(lambda d=delta: session.step_cluster(d))
-        keys.append(sc)
+        sc.activated.connect(fn)
+        keys[name] = sc
     return keys

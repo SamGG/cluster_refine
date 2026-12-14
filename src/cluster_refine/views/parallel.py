@@ -1,6 +1,7 @@
 """Parallel coordinates and violins: the markers in use as vertical axes (one common scale, the transformed
 values), in the order of the heatmap columns (the control panel, or a clustering of the markers). Never a line per
-cell, never cells. With one cluster selected, the left / right arrows select the previous / next one.
+cell, never cells. Keys (one cluster selected): up / down arrows, the previous / next cluster in the
+order of the heatmap rows; Home / End: the first / last one.
 
 Layers (menu "..."):
 - cluster lines: one line per cluster through its medians; with a cluster selection the others are grey, in cell

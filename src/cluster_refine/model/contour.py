@@ -11,9 +11,9 @@ import numpy as np
 from .raster import span
 
 FRACTIONS = (0.5, 0.8, 0.95)
-SAMPLE = 15_000                  # cells of the balanced sample, all clusters together
-GRID = 100                       # squares on each side of the grid
-SMOOTH = 1.5                     # standard deviation of the Gaussian smoothing, in squares
+SAMPLE = 25_000                  # cells of the balanced sample, all clusters together
+GRID = 200                       # squares on each side of the grid (short segments: smooth lines)
+BLUR = 0.02                      # standard deviation of the Gaussian smoothing, as a fraction of the grid side
 MIN_CELLS = 50                   # fewer cells: no contour
 
 
@@ -57,9 +57,10 @@ def _smooth(z: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def density_grid(x: np.ndarray, y: np.ndarray, n: int = GRID,
-                 sigma: float = SMOOTH) -> tuple[np.ndarray, tuple[float, float, float, float]] | None:
+                 blur: float = BLUR) -> tuple[np.ndarray, tuple[float, float, float, float]] | None:
     """Smoothed counts on an n x n grid (rows: y) over the 0.1-99.9 % range of the cells widened by 10 % on each
-    side, and that rectangle (x0, y0, x1, y1). None with fewer than MIN_CELLS cells with finite coordinates."""
+    side (a Gaussian blur of `blur` times the side), and that rectangle (x0, y0, x1, y1). None with fewer than
+    MIN_CELLS cells with finite coordinates."""
     keep = np.isfinite(x) & np.isfinite(y)
     x, y = x[keep], y[keep]
     if len(x) < MIN_CELLS:
@@ -71,7 +72,7 @@ def density_grid(x: np.ndarray, y: np.ndarray, n: int = GRID,
     iy = np.floor((y - y0) / (y1 - y0) * n).astype(np.int64)
     inside = (ix >= 0) & (ix < n) & (iy >= 0) & (iy < n)
     z = np.bincount(iy[inside] * n + ix[inside], minlength=n * n).reshape(n, n).astype(np.float64)
-    return _smooth(z, sigma), (float(x0), float(y0), float(x1), float(y1))
+    return _smooth(z, blur * n), (float(x0), float(y0), float(x1), float(y1))
 
 
 def hdr_levels(z: np.ndarray, fractions=FRACTIONS) -> list[float]:

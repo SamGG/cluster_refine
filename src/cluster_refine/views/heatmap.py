@@ -12,7 +12,7 @@ from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from ..model.session import COLUMN_ORDERS, ROW_ORDERS, Session
-from .common import Hub, cluster_name, ctrl, plot_widget, small_combo, tick_step
+from .common import STEP_KEYS, Hub, cluster_name, cluster_keys, ctrl, plot_widget, small_combo, tick_step
 
 ROW_PIXELS, COLUMN_PIXELS = 14, 42       # room for one label
 ROW_TEXT = {"number": "cluster number", "tree": "spanning tree", "hierarchical": "hierarchical clustering"}
@@ -61,7 +61,7 @@ class MedianHeatmap(QWidget):
         lay.addLayout(bar)
         self.pw = plot_widget()
         self.pw.setToolTip("Click a row: select the cluster (Ctrl: add or remove). Drag a column sideways: move "
-                           "the marker")
+                           "the marker. " + STEP_KEYS)
         self.vb = self.pw.getViewBox()
         self.vb.invertY(True)
         self.vb.setMouseEnabled(False, False)
@@ -82,6 +82,7 @@ class MedianHeatmap(QWidget):
         hub.changed.connect(lambda what: self.timer.start())
         self.pw.scene().sigMouseClicked.connect(self.clicked)
         self.vb.sigResized.connect(lambda *a: self.ticks())
+        self.keys = cluster_keys(self, session, self.pw)
         self.refresh()
 
     def refresh(self) -> None:

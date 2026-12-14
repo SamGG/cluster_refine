@@ -76,9 +76,9 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
   Columns of the median heatmap and axes of the parallel coordinates (heatmap "..." menu): the markers list
   (default), or a hierarchical clustering (average linkage) of the markers on the cluster medians, each divided by
   IQR_marker; the list does not change, and columns cannot be dragged then.
-- With one cluster selected (cluster mode), the left / right arrows in the parallel coordinates or the spanning
-  tree (click the view first) select the previous / next cluster in the order of the heatmap rows; they stop at
-  the first and the last.
+- Keys of the median heatmap, the parallel coordinates and the spanning tree (click the view first), in the
+  order of the heatmap rows (cluster mode): with one cluster selected, up / down arrows select the previous / next
+  cluster (they stop at the first and the last); Home / End select the first / last one.
 - At the start: the UMAP (an embedding whose name holds "umap") in the first 2D plot (row 1, column 3), the tSNE
   (name holding "tsne", "t-sne" or "t_sne") in the second (column 4), enlarged dots, tooltips off
   (View > Show tooltips). View > Axis lists: markers in use first (on): the axis lists of the 2D plots hold the
@@ -91,8 +91,9 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 - The 2D plot right of the PCA has the option "Axes from the PCA" (on): after each fit, X is the marker most
   correlated with PC1 and Y another one most correlated with PC2. Choosing an axis by hand turns it off. Its
   contour lines are on (the other 2D plots: off): lines around the densest regions holding 50, 80 and 95 % of the
-  cells drawn in grey (all of them without a selection), or of a sample balanced across the clusters (15,000
-  cells; menu "Contours of"), from a smoothed 100 x 100 grid.
+  cells of a sample balanced across the clusters (25,000 cells, the default) or of the cells drawn in grey (all
+  of them without a selection; menu "Contours of"), from a 200 x 200 grid smoothed by a Gaussian blur of 2 % of
+  its side.
 - F11 (View > Full screen): the window takes the whole screen, without its menu; F11 again restores it.
   View > Show tooltips: off hides the tooltips of the views and of the control panel.
 - Cells are drawn in a random order fixed when the window opens, so overlaps are fair; with a selection, the
@@ -141,7 +142,7 @@ M4: editing (merge, new cluster, unassign, undo), autosave and resume, confusion
 M5: minimum spanning tree, parallel coordinates and violins with boxes.
 0.2.0: M2-M5, then marker order, row orders, colours along the tree and view options.
 0.3.0: the result carries the colour of each cluster and the minimum spanning tree (FORMAT.md).
-0.4.0: paste orders the markers, clustered heatmap columns, arrow keys, contour lines, rows of the confusion
+0.4.0: paste orders the markers, clustered heatmap columns, arrow, Home and End keys, contour lines, rows of the confusion
 matrix, new defaults (gate: intersect; confusion: % of the row; violins off).
 
 ## Development

@@ -33,8 +33,8 @@ GATE_PEN = pg.mkPen((200, 0, 0), width=2)
 DRAW_PEN = pg.mkPen((200, 0, 0), width=1.5, style=Qt.PenStyle.DashLine)
 CLOSE_PIXELS = 8                 # a click this close to the first vertex closes the polygon
 CONTOUR_PENS = [pg.mkPen((40, 40, 40), width=w) for w in (2.0, 1.4, 1.0)]     # 50, 80, 95 %
-CONTOUR_SOURCES = {"grey": "The cells drawn in grey (all of them without a selection)",
-                   "balanced": f"A sample balanced across the clusters ({SAMPLE:,} cells)"}
+CONTOUR_SOURCES = {"balanced": f"A sample balanced across the clusters ({SAMPLE:,} cells)",
+                   "grey": "The cells drawn in grey (all of them without a selection)"}
 
 
 def box_sum(a: np.ndarray, width: int) -> np.ndarray:
@@ -513,7 +513,7 @@ class Plot2D(CellPlot):
             sub.addAction(a)
             a.toggled.connect(lambda on: on and self.contour_timer.start())
             self.contour_sources[key] = a
-        self.contour_sources["grey"].setChecked(True)
+        self.contour_sources["balanced"].setChecked(True)
         self.contour_items = []
         for pen in CONTOUR_PENS:
             item = pg.PlotCurveItem(pen=pen, connect="finite")
