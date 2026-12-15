@@ -69,7 +69,10 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
   double-click for the whole view (from the smallest to the largest value, plus 5% of the range on each side).
 - Colours: clusters next to each other on the minimum spanning tree get colours far apart (CIELAB), chosen when a
   clustering is copied; new clusters get a colour unlike their neighbours', the others keep theirs (View >
-  Recolour the clusters: all anew, on the markers in use).
+  Recolour the clusters: all anew, on the markers in use). View > Transparent cluster colours (off; opacity 0 to
+  1 by 0.05, default 0.2): the nodes of the spanning tree and the cells of the 2D plots and of the PCA are
+  transparent; in a plot, the colours of the cells of a pixel are blended (their mean colour, opacity
+  1 - (1 - opacity)^n for n cells), whatever their order. The cluster sizes and the parallel coordinates stay opaque.
 - Order of the markers: drag a column of the median heatmap, an axis of the parallel coordinates or a marker of
   the control panel list; every view follows. Rows of the median heatmap and bars of the cluster sizes: by
   number, along the spanning tree (default) or by a hierarchical clustering (average linkage) of the medians.
@@ -97,8 +100,11 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 - F11 (View > Full screen): the window takes the whole screen, without its menu; F11 again restores it.
   View > Show tooltips: off hides the tooltips of the views and of the control panel.
 - Cells are drawn in a random order fixed when the window opens, so overlaps are fair; with a selection, the
-  other cells are drawn first in grey, the selected cells on top.
-- In cell mode, the coloured part of each bar of the cluster sizes is the fraction of the cluster selected.
+  other cells are drawn first in grey, the selected cells on top. View > Shuffle the drawing order of the cells
+  (Ctrl+Shift+R) draws it again (seeds 1, 2, 3...): which cell shows where cells overlap (opaque colours), and the
+  balanced samples of the PCA fit and of the contours; not an edit.
+- Cluster sizes ("..." menu): square root (default), log10 or linear scale; the ticks give numbers of cells. In
+  cell mode, the coloured part of each bar is the fraction of the cluster selected.
 - Minimum spanning tree: one node per cluster (area: its size), joining the clusters with the closest medians on
   the markers in use, each divided by IQR_marker. Every edge has about the same length; nodes keep their place
   after an edit or a change of markers (its "..." menu: Lay out again, Cluster numbers). Click a node to select
@@ -144,6 +150,7 @@ M5: minimum spanning tree, parallel coordinates and violins with boxes.
 0.3.0: the result carries the colour of each cluster and the minimum spanning tree (FORMAT.md).
 0.4.0: paste orders the markers, clustered heatmap columns, arrow, Home and End keys, contour lines, rows of the confusion
 matrix, new defaults (gate: intersect; confusion: % of the row; violins off).
+0.5.0: transparent cluster colours (blended cells), scale of the cluster sizes, shuffle of the drawing order.
 
 ## Development
 

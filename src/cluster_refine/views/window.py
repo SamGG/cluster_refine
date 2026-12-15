@@ -5,7 +5,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QApplication, QDockWidget, QMainWindow, QWidget
+from PySide6.QtWidgets import (QApplication, QDockWidget, QDoubleSpinBox, QHBoxLayout, QLabel, QMainWindow,
+                               QWidget, QWidgetAction)
 
 from ..io import remove_autosave, write_autosave, write_result
 from ..model.colours import distinct
@@ -23,6 +24,7 @@ from .sizes import Sizes
 from .tree import TreeView
 
 CONTROL_WIDTH = 260
+DEFAULT_ALPHA = 0.2                # opacity of the transparent cluster colours (View menu, off at the start)
 AUTOSAVE_DELAY = 1000              # ms after the last edit
 
 
@@ -170,11 +172,60 @@ class RefineWindow(QMainWindow):
         self.used_first.toggled.connect(lambda *a: self.axis_lists())
         menu.addAction(self.used_first)
         menu.addAction("&Recolour the clusters", lambda: self.recolour(full=True))
+        self.add_transparency(menu)
+        self.shuffle_action = QAction("&Shuffle the drawing order of the cells", self)
+        self.shuffle_action.setShortcut(QKeySequence("Ctrl+Shift+R"))
+        self.shuffle_action.setToolTip(
+            "Draw the order of the cells again: which cell shows where cells overlap in the 2D plots and the PCA "
+            "(with opaque colours), and the balanced samples of the PCA fit and of the contours. Not an edit")
+        self.shuffle_action.triggered.connect(self.shuffle)
+        menu.addAction(self.shuffle_action)
+        self.addAction(self.shuffle_action)      # the shortcut works while the menu is hidden (full screen)
         self.hub.changed.connect(lambda what: what == MARKERS and self.axis_lists())
         self.axis_lists()
         self._initial_state = None
         self.statusBar().showMessage(
             f"{inp.n:,} cells, {len(names)} markers, {len(session.present)} clusters")
+
+    # ---- transparent cluster colours, drawing order
+    def add_transparency(self, menu) -> None:
+        """View menu: 'Transparent cluster colours' (off) and its opacity, 0-1 by 0.05 (DEFAULT_ALPHA), for the
+        spanning tree, the 2D plots and the PCA (not the cluster sizes nor the parallel coordinates)."""
+        self.transparent = QAction("Transparent cluster colours", self, checkable=True)
+        self.transparent.setToolTip("The spanning tree, the 2D plots and the PCA: the cluster colours are "
+                                    "transparent; in the plots, the colours of the cells of a pixel are blended")
+        self.transparent.toggled.connect(lambda *a: self.apply_alpha())
+        menu.addAction(self.transparent)
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(24, 2, 8, 2)
+        row.addWidget(QLabel("Opacity"))
+        self.alpha_box = QDoubleSpinBox()
+        self.alpha_box.setRange(0.0, 1.0)
+        self.alpha_box.setSingleStep(0.05)
+        self.alpha_box.setDecimals(2)
+        self.alpha_box.setValue(DEFAULT_ALPHA)
+        self.alpha_box.setToolTip("Opacity of one cell (or node): 0 transparent, 1 opaque; n cells in a pixel "
+                                  "give 1 - (1 - opacity)^n")
+        self.alpha_box.valueChanged.connect(lambda *a: self.transparent.isChecked() and self.apply_alpha())
+        row.addWidget(self.alpha_box)
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(box)
+        menu.addAction(action)
+
+    def alpha(self) -> float | None:
+        """The opacity of the cluster colours, None when they are opaque (option off)."""
+        return round(self.alpha_box.value(), 2) if self.transparent.isChecked() else None
+
+    def apply_alpha(self) -> None:
+        a = self.alpha()
+        self.tree.set_alpha(a)
+        for p in self.plots + [self.pca]:
+            p.set_alpha(a)
+
+    def shuffle(self) -> None:
+        k = self.s.reshuffle()
+        self.statusBar().showMessage(f"Drawing order: shuffle {k}", 10000)
 
     def _edit_state(self, *args) -> None:
         s = self.s

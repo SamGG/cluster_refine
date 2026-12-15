@@ -5,7 +5,7 @@ The clustering chosen is copied; edits (merge, new cluster, unassign) change the
 undone (the cells it changed and their previous codes are kept, for the last UNDO_LIMIT edits).
 
 No Qt here: views subscribe with a callback that receives what changed ("clustering", "selection",
-"markers", "spread", "rows"). An edit sends "clustering" then "selection"."""
+"markers", "spread", "rows", "columns", "order"). An edit sends "clustering" then "selection"."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,6 +21,7 @@ from .tree import layout, mst
 
 CLUSTERING, SELECTION, MARKERS, SPREAD, ROWS = "clustering", "selection", "markers", "spread", "rows"
 COLUMNS = "columns"
+ORDER = "order"                                              # the drawing order of the cells was drawn again
 ROW_ORDERS = ("number", "tree", "hierarchical")              # order of the clusters in the heatmap and sizes
 COLUMN_ORDERS = ("markers", "hierarchical")                  # order of the markers in the heatmap and parallel
 COMBINE = ("replace", "add", "remove", "intersect")       # how a gate changes the selection
@@ -48,10 +49,9 @@ class Session:
                  floor: float = DEFAULT_FLOOR):
         self.inputs = inputs
         self.bins = bin_markers(inputs.x, inputs.lo, inputs.hi)
-        rng = np.random.default_rng(seed)
-        self.order = rng.permutation(inputs.n).astype(np.int32)   # drawing order shared by the 2D views
-        self.rank = np.empty(inputs.n, np.int32)                  # position of each cell in that order
-        self.rank[self.order] = np.arange(inputs.n, dtype=np.int32)
+        self.seed = seed
+        self.order_version = 0                      # changes when the drawing order is drawn again
+        self._draw_order(seed)
         self.marker_order = list(range(len(inputs.markers)))     # order of the markers in the views
         self.markers_on = list(self.marker_order)
         self.row_order = "tree"
@@ -70,6 +70,24 @@ class Session:
         self.spread_name, self.floor = spread, float(floor)
         self.all_median = None
         self.set_clustering(inputs.clusterings[0].name, notify=False)
+
+    # ---- drawing order
+    def _draw_order(self, seed: int) -> None:
+        n = self.inputs.n
+        self.order = np.random.default_rng(seed).permutation(n).astype(np.int32)   # shared by the 2D views
+        self.rank = np.empty(n, np.int32)                                         # position of each cell in it
+        self.rank[self.order] = np.arange(n, dtype=np.int32)
+
+    def reshuffle(self) -> int:
+        """Draw the drawing order of the cells again, with the next seed (the start uses `seed`, then seed + 1,
+        seed + 2...): which cell is on top where cells overlap, the balanced samples of the PCA and of the
+        contours. Not an edit: the codes, the selection and the undo stack stay. Returns the number of the
+        shuffle (1 for the first one)."""
+        self.order_version += 1
+        self._draw_order(self.seed + self.order_version)
+        self.ocodes = self.codes[self.order]
+        self._notify(ORDER)
+        return self.order_version
 
     # ---- notifications
     def subscribe(self, fn: Callable[[str], None]) -> None:

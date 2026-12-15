@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QLabel, QLi
 
 from ..model.pca import Fit, balanced, cap_for, fit, project, top_markers
 from ..model.raster import span
-from ..model.session import CLUSTERING, MARKERS, SELECTION, SPREAD, Session
+from ..model.session import CLUSTERING, MARKERS, ORDER, SELECTION, SPREAD, Session
 from .common import Hub
 from .plot2d import CellPlot
 
@@ -143,7 +143,8 @@ class PcaView(CellPlot):
             if what in (SELECTION, CLUSTERING):
                 self.redraw_timer.start()      # same cells, new colours
             return
-        if what in (SELECTION, CLUSTERING, SPREAD) or (what == MARKERS and self.own_markers is None):
+        # ORDER: a new drawing order and balanced sample, fitted again when following (stopped: the axes stay)
+        if what in (SELECTION, CLUSTERING, SPREAD, ORDER) or (what == MARKERS and self.own_markers is None):
             self.timer.start()
 
     def content(self) -> tuple[np.ndarray, np.ndarray]:

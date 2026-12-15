@@ -4,20 +4,67 @@ from __future__ import annotations
 import numpy as np
 
 
+def pixels(xs: np.ndarray, ys: np.ndarray, rect, w: int, h: int) -> tuple[np.ndarray, np.ndarray]:
+    """The cells that fall in a w x h image covering rect = (x0, y0, x1, y1), row 0 at y0: keep, their indices
+    (in xs), and pix, the pixel of each of them. Cells with NaN coordinates never fall in the image."""
+    x0, y0, x1, y1 = rect
+    ix = (xs - np.float32(x0)) * np.float32(w / (x1 - x0))
+    iy = (ys - np.float32(y0)) * np.float32(h / (y1 - y0))
+    keep = np.flatnonzero((ix >= 0) & (ix < w) & (iy >= 0) & (iy < h))
+    pix = iy[keep].astype(np.int32) * w + ix[keep].astype(np.int32)
+    return keep, pix
+
+
 def raster(xs: np.ndarray, ys: np.ndarray, rect, w: int, h: int) -> tuple[np.ndarray, np.ndarray]:
     """Map cells to the pixels of a w x h image covering rect = (x0, y0, x1, y1); row 0 is at y0.
 
     Returns owner, the index (in xs) of the cell drawn in each pixel, -1 where none (the last cell wins: draw
     in a random order so that overlaps are fair), and pix, the pixel of every cell that falls in the image.
     Cells with NaN coordinates are never drawn."""
-    x0, y0, x1, y1 = rect
-    ix = (xs - np.float32(x0)) * np.float32(w / (x1 - x0))
-    iy = (ys - np.float32(y0)) * np.float32(h / (y1 - y0))
-    keep = np.flatnonzero((ix >= 0) & (ix < w) & (iy >= 0) & (iy < h))
-    pix = iy[keep].astype(np.int32) * w + ix[keep].astype(np.int32)
+    keep, pix = pixels(xs, ys, rect, w, h)
     owner = np.full(w * h, -1, np.int32)
     owner[pix] = keep
     return owner, pix
+
+
+def box_sum(a: np.ndarray, width: int) -> np.ndarray:
+    """Sum of every width x width square centred on each pixel (cut at the borders)."""
+    h, w = a.shape
+    r0, r1 = width // 2, width - width // 2
+    c = np.zeros((h + 1, w + 1), np.float64)
+    c[1:, 1:] = a.cumsum(0).cumsum(1)
+    y0 = np.clip(np.arange(h) - r0, 0, h)
+    y1 = np.clip(np.arange(h) + r1, 0, h)
+    x0 = np.clip(np.arange(w) - r0, 0, w)
+    x1 = np.clip(np.arange(w) + r1, 0, w)
+    out = c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
+    return out.astype(np.float32)
+
+
+def blend(pix: np.ndarray, rgb: np.ndarray, under: np.ndarray, w: int, h: int, alpha: float,
+          width: int = 1) -> np.ndarray:
+    """Colours of cells blended over an image, whatever their drawing order.
+
+    pix: the pixel of each cell; rgb: its colour (n x 3); under: the image below (w*h x 4, uint8). Each pixel
+    takes the mean colour of its cells with the opacity 1 - (1 - alpha)^n for n cells: one cell gives alpha,
+    a dense pixel tends to the plain colour. width > 1: each cell covers a width x width square (enlarged dots).
+    Returns a new w*h x 4 uint8 image; pixels without cells keep the image below."""
+    out = under.copy()
+    if not len(pix):
+        return out
+    size = w * h
+    n = np.bincount(pix, minlength=size).astype(np.float64)
+    sums = [np.bincount(pix, weights=rgb[:, k].astype(np.float64), minlength=size) for k in range(3)]
+    if width > 1:
+        n = box_sum(n.reshape(h, w), width).ravel().astype(np.float64)
+        sums = [box_sum(s.reshape(h, w), width).ravel().astype(np.float64) for s in sums]
+    on = np.flatnonzero(n > 0.5)
+    k = n[on]
+    a = 1.0 - (1.0 - float(alpha)) ** k
+    base = under[on, :3].astype(np.float64)
+    mean = np.stack([s[on] / k for s in sums], axis=1)
+    out[on, :3] = np.clip(np.rint(base * (1 - a[:, None]) + mean * a[:, None]), 0, 255).astype(np.uint8)
+    return out
 
 
 def dilate(img: np.ndarray, r: int = 1) -> np.ndarray:

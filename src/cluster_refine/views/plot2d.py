@@ -2,8 +2,10 @@
 density. CellPlot draws any set of cells and holds the polygon gate tool; Plot2D shows all the cells on axes
 chosen by the user.
 
-Drawing: the cells are drawn in a fixed random order (Session.order), so that where cells overlap the one on
-top is a fair draw. With a selection, the other cells are drawn first in grey and the selected cells on top.
+Drawing: the cells are drawn in a random order (Session.order, drawn again by View > Shuffle), so that where
+cells overlap the one on top is a fair draw. With a selection, the other cells are drawn first in grey and the
+selected cells on top. Transparent cluster colours (View menu, CellPlot.alpha): the colours of the cells of a
+pixel are blended (model.raster.blend), whatever the order; the cell under the mouse is still the one on top.
 
 Gates: with the Gate button on, clicks add the vertices of a polygon; a double-click, or a click on the first
 vertex, closes it and selects its cells (combined with the selection as the control panel says: replace, add,
@@ -22,8 +24,8 @@ from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMenu, QSpinBox, QToolButton
 
 from ..model.contour import FRACTIONS, SAMPLE, balanced_sample, density_grid, hdr_levels
 from ..model.pca import best_axes
-from ..model.raster import dilate, in_polygon, limits, raster, span
-from ..model.session import CLUSTERING, SELECTION, Session
+from ..model.raster import blend, box_sum, dilate, in_polygon, limits, pixels, raster, span
+from ..model.session import CLUSTERING, ORDER, SELECTION, Session
 from .common import BACKGROUND, DIM, Hub, ctrl, plot_widget, small_combo
 
 COLOURS = ("cluster", "density")
@@ -35,20 +37,6 @@ CLOSE_PIXELS = 8                 # a click this close to the first vertex closes
 CONTOUR_PENS = [pg.mkPen((40, 40, 40), width=w) for w in (2.0, 1.4, 1.0)]     # 50, 80, 95 %
 CONTOUR_SOURCES = {"balanced": f"A sample balanced across the clusters ({SAMPLE:,} cells)",
                    "grey": "The cells drawn in grey (all of them without a selection)"}
-
-
-def box_sum(a: np.ndarray, width: int) -> np.ndarray:
-    """Sum of every width x width square centred on each pixel (cut at the borders)."""
-    h, w = a.shape
-    r0, r1 = width // 2, width - width // 2
-    c = np.zeros((h + 1, w + 1), np.float64)
-    c[1:, 1:] = a.cumsum(0).cumsum(1)
-    y0 = np.clip(np.arange(h) - r0, 0, h)
-    y1 = np.clip(np.arange(h) + r1, 0, h)
-    x0 = np.clip(np.arange(w) - r0, 0, w)
-    x1 = np.clip(np.arange(w) + r1, 0, w)
-    out = c[y1][:, x1] - c[y0][:, x1] - c[y1][:, x0] + c[y0][:, x0]
-    return out.astype(np.float32)
 
 
 class CellPlot(QWidget):
@@ -111,7 +99,8 @@ class CellPlot(QWidget):
         self.cells = np.empty(0, np.int32)
         self.px = self.py = np.empty(0, np.float32)
         self.key = None                        # view for which owner was computed
-        self.owner = self.pix = None
+        self.owner = self.pix = self.keep = None    # keep: the cells in the view, pix: their pixels
+        self.alpha: float | None = None        # transparent cluster colours (blended), None: opaque
         self.top = None                        # owner of the selected cells (drawn on top), -1 elsewhere
         self.top_key = None
         self._sel_key, self._sel = None, None
@@ -150,6 +139,17 @@ class CellPlot(QWidget):
         else:
             self.redraw_timer.start()
 
+    def reorder(self, cells: np.ndarray, px: np.ndarray, py: np.ndarray) -> None:
+        """The same cells in another drawing order: the view and the gate stay."""
+        self.cells, self.px, self.py = cells, px, py
+        self.key = self.top_key = self._sel_key = None
+        self.redraw_timer.start()
+
+    def set_alpha(self, alpha: float | None) -> None:
+        """Opacity of the cluster colours, blended where cells overlap; None: opaque, the last cell drawn wins."""
+        self.alpha = None if alpha is None else float(alpha)
+        self.redraw_timer.start()
+
     def whole_view(self) -> None:
         self.vb.setRange(xRange=span(self.px), yRange=span(self.py), padding=0.02)
         self.redraw_timer.start()
@@ -171,7 +171,9 @@ class CellPlot(QWidget):
         key = (x0, x1, y0, y1, w, h)
         rect = (x0, y0, x1, y1)
         if key != self.key:                    # positions changed: which cell is in which pixel
-            self.owner, self.pix = raster(self.px, self.py, rect, w, h)
+            self.keep, self.pix = pixels(self.px, self.py, rect, w, h)
+            self.owner = np.full(w * h, -1, np.int32)
+            self.owner[self.pix] = self.keep
             self.key, self.size = key, (w, h)
         big = self.enlarge.isChecked()
         base = dilate(self.owner.reshape(h, w), BIG).ravel() if big else self.owner
@@ -196,10 +198,7 @@ class CellPlot(QWidget):
             self.density = None
             codes = self.s.codes
             sel = self.selected_of_cells()
-            if sel is None:
-                drawn = base >= 0
-                rgba[drawn] = self.lut[codes[self.cells[base[drawn]]]]
-            else:
+            if sel is not None:
                 tkey = (key, self._sel_key)
                 if tkey != self.top_key:       # selected cells only, drawn on top of the grey ones
                     sub = np.flatnonzero(sel)
@@ -208,6 +207,17 @@ class CellPlot(QWidget):
                     self.top_key = tkey
                 top = dilate(self.top.reshape(h, w), BIG).ravel() if big else self.top
                 rgba[base >= 0] = DIM
+            if self.alpha is not None:         # blended: the colour of a pixel does not depend on the order
+                keep, pix = self.keep, self.pix
+                if sel is not None:            # the selected cells over the grey ones
+                    on = sel[keep]
+                    keep, pix = keep[on], pix[on]
+                rgb = self.lut[codes[self.cells[keep]], :3]
+                rgba = blend(pix, rgb, rgba, w, h, self.alpha, 2 * BIG + 1 if big else 1)
+            elif sel is None:
+                drawn = base >= 0
+                rgba[drawn] = self.lut[codes[self.cells[base[drawn]]]]
+            else:
                 on = top >= 0
                 rgba[on] = self.lut[codes[self.cells[top[on]]]]
         self.shown = base if top is None else np.where(top >= 0, top, base)
@@ -541,7 +551,7 @@ class Plot2D(CellPlot):
             return
         s, source = self.s, self.contour_source()
         key = (self.cx.currentText(), self.cy.currentText(), source, s.codes_version,
-               s.sel_version if source == "grey" else None)
+               s.sel_version if source == "grey" else s.order_version)
         if key == self._contour_key:
             return
         self._contour_key = key
@@ -608,6 +618,10 @@ class Plot2D(CellPlot):
     def on_change(self, what: str) -> None:
         if what in (CLUSTERING, SELECTION):
             self.redraw_timer.start()
+            self.contour_timer.start()
+        elif what == ORDER:                    # the same cells in a new drawing order
+            order = self.s.order
+            self.reorder(order, self.xs[order], self.ys[order])
             self.contour_timer.start()
 
     def follow_pca(self, pca) -> None:
