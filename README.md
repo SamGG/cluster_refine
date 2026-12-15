@@ -70,9 +70,9 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
 - Colours: clusters next to each other on the minimum spanning tree get colours far apart (CIELAB), chosen when a
   clustering is copied; new clusters get a colour unlike their neighbours', the others keep theirs (View >
   Recolour the clusters: all anew, on the markers in use). View > Transparent cluster colours (off; opacity 0 to
-  1 by 0.05, default 0.2): the nodes of the spanning tree and the cells of the 2D plots and of the PCA are
-  transparent; in a plot, the colours of the cells of a pixel are blended (their mean colour, opacity
-  1 - (1 - opacity)^n for n cells), whatever their order. The cluster sizes and the parallel coordinates stay opaque.
+  1 by 0.05, default 0.2): the cells of the 2D plots and of the PCA are transparent, the colours of the cells of
+  a pixel are blended (their mean colour, opacity 1 - (1 - opacity)^n for n cells), whatever their order. The
+  spanning tree, the cluster sizes and the parallel coordinates stay opaque.
 - Order of the markers: drag a column of the median heatmap, an axis of the parallel coordinates or a marker of
   the control panel list; every view follows. Rows of the median heatmap and bars of the cluster sizes: by
   number, along the spanning tree (default) or by a hierarchical clustering (average linkage) of the medians.
@@ -114,8 +114,8 @@ result = cr.browse("in", "out/result.json", autosave="out/autosave")   # also wr
   (off by default) of the selected clusters (the first 8) and of the selected cells (black), and a grey background
   violin of all
   the cells or balanced (every cluster counts for at most 500 cells, the default). Box: drag along an axis to draw
-  a box (one per marker); the boxes select the cells inside every box (combined as a gate is), or the clusters
-  whose median is inside every box. Move or resize a box with its handles, right-click to remove it; the boxes
+  a box (one per marker); the boxes select the clusters whose median is inside every box (default), or the cells
+  inside every box (combined as a gate is). Move or resize a box with its handles, right-click to remove it; the boxes
   stay while the selection is the one they made.
 - The "..." menu of a 2D plot: Colour by cluster or by density, Enlarge dots (each cell drawn 3 times wider),
   Density gate threshold (on a density view, a gate keeps only the cells of the pixels at least that dense;
@@ -150,7 +150,8 @@ M5: minimum spanning tree, parallel coordinates and violins with boxes.
 0.3.0: the result carries the colour of each cluster and the minimum spanning tree (FORMAT.md).
 0.4.0: paste orders the markers, clustered heatmap columns, arrow, Home and End keys, contour lines, rows of the confusion
 matrix, new defaults (gate: intersect; confusion: % of the row; violins off).
-0.5.0: transparent cluster colours (blended cells), scale of the cluster sizes, shuffle of the drawing order.
+0.5.0: transparent cluster colours (blended cells), scale of the cluster sizes, shuffle of the drawing order,
+boxes select clusters by default, taller list of edits in the control panel.
 
 ## Development
 

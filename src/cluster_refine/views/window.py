@@ -190,10 +190,10 @@ class RefineWindow(QMainWindow):
     # ---- transparent cluster colours, drawing order
     def add_transparency(self, menu) -> None:
         """View menu: 'Transparent cluster colours' (off) and its opacity, 0-1 by 0.05 (DEFAULT_ALPHA), for the
-        spanning tree, the 2D plots and the PCA (not the cluster sizes nor the parallel coordinates)."""
+        2D plots and the PCA (not the spanning tree, the cluster sizes nor the parallel coordinates)."""
         self.transparent = QAction("Transparent cluster colours", self, checkable=True)
-        self.transparent.setToolTip("The spanning tree, the 2D plots and the PCA: the cluster colours are "
-                                    "transparent; in the plots, the colours of the cells of a pixel are blended")
+        self.transparent.setToolTip("The 2D plots and the PCA: the cluster colours are transparent, the colours "
+                                    "of the cells of a pixel are blended")
         self.transparent.toggled.connect(lambda *a: self.apply_alpha())
         menu.addAction(self.transparent)
         box = QWidget()
@@ -205,8 +205,8 @@ class RefineWindow(QMainWindow):
         self.alpha_box.setSingleStep(0.05)
         self.alpha_box.setDecimals(2)
         self.alpha_box.setValue(DEFAULT_ALPHA)
-        self.alpha_box.setToolTip("Opacity of one cell (or node): 0 transparent, 1 opaque; n cells in a pixel "
-                                  "give 1 - (1 - opacity)^n")
+        self.alpha_box.setToolTip("Opacity of one cell: 0 transparent, 1 opaque; n cells in a pixel give "
+                                  "1 - (1 - opacity)^n")
         self.alpha_box.valueChanged.connect(lambda *a: self.transparent.isChecked() and self.apply_alpha())
         row.addWidget(self.alpha_box)
         action = QWidgetAction(menu)
@@ -219,7 +219,6 @@ class RefineWindow(QMainWindow):
 
     def apply_alpha(self) -> None:
         a = self.alpha()
-        self.tree.set_alpha(a)
         for p in self.plots + [self.pca]:
             p.set_alpha(a)
 

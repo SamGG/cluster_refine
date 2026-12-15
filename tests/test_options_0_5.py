@@ -1,5 +1,5 @@
 """Options of 0.5.0: transparent cluster colours (blended cells), the scale of the cluster sizes, a new drawing
-order of the cells."""
+order of the cells; the default box mode of the parallel coordinates, the heights of the control panel."""
 import numpy as np
 import pytest
 
@@ -83,7 +83,7 @@ def drawn(plot, alpha):
     return plot.img.image.copy()
 
 
-def test_transparency_changes_the_tree_the_plots_and_the_pca_only(window, qapp):
+def test_transparency_changes_the_plots_and_the_pca_only(window, qapp):
     plot, pca = window.plots[0], window.pca
     for view in (plot, pca):
         assert not np.array_equal(drawn(view, None), drawn(view, 0.2))
@@ -93,15 +93,14 @@ def test_transparency_changes_the_tree_the_plots_and_the_pca_only(window, qapp):
     settle(qapp, 120)
     assert plot.alpha == pytest.approx(0.2) and pca.alpha == pytest.approx(0.2)
     assert all(p.alpha == pytest.approx(0.2) for p in window.plots)
-    alphas = {b.color().alpha() for b in window.tree.nodes.data["brush"]}
-    assert alphas == {round(0.2 * 255)}
+    assert {b.color().alpha() for b in window.tree.nodes.data["brush"]} == {255}     # the tree stays opaque
     assert [b.color().alpha() for b in window.sizes.bars.opts["brushes"]] == sizes_before == [255] * len(
         sizes_before)
-    assert not hasattr(window.parallel, "alpha")
+    assert not hasattr(window.parallel, "alpha") and not hasattr(window.tree, "alpha")
     window.alpha_box.setValue(0.5)
     settle(qapp, 120)
     assert plot.alpha == pytest.approx(0.5)
-    assert {b.color().alpha() for b in window.tree.nodes.data["brush"]} == {round(0.5 * 255)}
+    assert {b.color().alpha() for b in window.tree.nodes.data["brush"]} == {255}
     window.transparent.setChecked(False)
     settle(qapp, 120)
     assert plot.alpha is None and pca.alpha is None

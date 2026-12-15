@@ -68,7 +68,6 @@ class TreeView(QWidget):
         self.edges = np.empty((0, 2), np.int64)
         self.sizes = np.empty(0)
         self._key = None
-        self.alpha: float | None = None        # transparent cluster colours (View menu), None: opaque
         self.timer = QTimer(self, singleShot=True, interval=0)
         self.timer.timeout.connect(self.refresh)
         hub.changed.connect(self.on_change)
@@ -79,11 +78,6 @@ class TreeView(QWidget):
     def on_change(self, what: str) -> None:
         if what in (CLUSTERING, MARKERS, SPREAD, SELECTION):
             self.timer.start()
-
-    def set_alpha(self, alpha: float | None) -> None:
-        """Opacity of the colours of the nodes (the grey ones stay opaque); None: opaque."""
-        self.alpha = None if alpha is None else float(alpha)
-        self.restyle()
 
     # ---- the tree
     def refresh(self) -> None:
@@ -145,8 +139,6 @@ class TreeView(QWidget):
             self.nodes.setData([], [])
             return
         colours = self.lut[self.codes].copy()
-        if self.alpha is not None:
-            colours[:, 3] = int(round(self.alpha * 255))
         pens = [pg.mkPen((60, 60, 60), width=0.8)] * len(self.codes)
         if s.mode == "cells":
             colours[s.selected_counts()[self.codes] == 0] = DIM

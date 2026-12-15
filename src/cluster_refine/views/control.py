@@ -64,10 +64,9 @@ class ControlPanel(QWidget):
         bl.addLayout(grid)
         self.history = QListWidget()
         self.history.setToolTip("The edits, in order")
-        self.history.setMaximumHeight(90)
         self.history.setWordWrap(True)
-        bl.addWidget(self.history)
-        lay.addWidget(box)
+        bl.addWidget(self.history, 1)
+        lay.addWidget(box, 3)                  # free height: 3 parts to the clustering (edits), 2 to the markers
 
         box = QGroupBox("Spread")
         box.setToolTip("Spread of a cluster on a marker, used by the comparison and the PCA. It is raised to the "
@@ -148,7 +147,7 @@ class ControlPanel(QWidget):
         self.markers_note.setWordWrap(True)
         self.markers_note.setVisible(False)
         bl.addWidget(self.markers_note)
-        lay.addWidget(box, 1)
+        lay.addWidget(box, 2)
 
         row = QHBoxLayout()
         self.apply_button = QPushButton("Apply")

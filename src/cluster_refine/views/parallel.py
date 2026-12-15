@@ -89,8 +89,9 @@ class ParallelView(QWidget):
         self.box_button.setToolTip("Draw a box: drag along an axis")
         bar.addWidget(self.box_button)
         self.box_mode = small_combo(["cells", "clusters"], chars=6)
-        self.box_mode.setToolTip("The boxes select the cells inside every box (combined as a gate is), or the "
-                                 "clusters whose median is inside every box")
+        self.box_mode.setCurrentText("clusters")
+        self.box_mode.setToolTip("The boxes select the clusters whose median is inside every box (default), or the "
+                                 "cells inside every box (combined as a gate is)")
         self.box_mode.currentIndexChanged.connect(lambda *a: self.apply_boxes())
         bar.addWidget(self.box_mode)
         self.state = QLabel()

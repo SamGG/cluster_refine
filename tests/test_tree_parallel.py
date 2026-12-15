@@ -155,6 +155,8 @@ def test_parallel_lines_violins_and_picking(window, qapp, monkeypatch):
 
 def test_boxes_select_cells_and_follow_their_edits(window, qapp):
     p, s = window.parallel, window.s
+    assert p.box_mode.currentText() == "clusters"          # the default
+    p.box_mode.setCurrentText("cells")
     j0, j1 = p.markers[0], p.markers[2]
     p.add_box(0, 0.0, 3.0)
     settle(qapp)
